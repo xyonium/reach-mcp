@@ -104,6 +104,13 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 源总数 33→34；README/AGENTS/CREDENTIALS 已同步。
 - 版本 0.9.0；待发布/部署后做一次线上 `search(category=["podcast"])` 验证。
 
+## Podcast 0.9.0 发布/部署（2026-12-04）
+
+- PyPI 0.9.0；updater 首次仍报 `no version of reach-mcp[tiktok]==0.9.0`（simple index 已更新但 uv 解析边缘未刷新）；随后手动 `uv pip install --no-cache --refresh -c /config/uv-constraints.txt reach-mcp[tiktok]==0.9.0` 成功，venv `reach-venv-0.9.0-manual-20261204083230`，symlink 已切；`reach-venv.prev` 指向 0.8.2。
+- 重启 mcpo 后 `list_sources` 34 个源，`podcast` available=true、needs_auth=false。
+- 线上实测 `search(query="商业", category=["podcast"], synthesize=false, limit=3)` → HTTP 200，`podcast:13`，items 含 `audio_url`/`duration_min`，无 xiaoyuzhou 噪声。
+- `xiaoyuzhou` 仍 available=true（overlay 里旧 token），但不在 podcast category，只能显式请求；后续可清理旧 token 或等 App token。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
