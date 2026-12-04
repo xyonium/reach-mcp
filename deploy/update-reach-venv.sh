@@ -110,7 +110,8 @@ if ! PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/config/ms-playwright
 fi
 if ! (/sbin/ldconfig -p 2>/dev/null || ldconfig -p 2>/dev/null) | grep -q 'libgtk-3.so.0'; then
   echo "[reach-update] installing firefox system deps ..."
-  "$NEXT/bin/python" -m playwright install-deps firefox \
+  PLAYWRIGHT_NODEJS_PATH="${PLAYWRIGHT_NODEJS_PATH:-/usr/bin/node}" \
+    "$NEXT/bin/python" -m playwright install-deps firefox \
     || echo "[reach-update] firefox deps install failed"
 fi
 

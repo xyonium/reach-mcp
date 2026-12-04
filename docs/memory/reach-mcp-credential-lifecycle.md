@@ -139,6 +139,15 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 结论：不是 cookie 没写进去；`cf_clearance` 绑 IP+UA，源里 UA 是 Chrome 126、容器出口是 PassWall 1090（约 145.241.242.232），与用户浏览器生成 cookie 时的 UA/出口很可能不一致。需要用户提供生成 cookie 的浏览器 UA + `api.ipify.org` 出口，才能判断是改 UA 还是改路由。
 - 未再重试；NO_PROXY 实验已回滚。
 
+## linux.do 打通（2026-12-04 22:0x，0.9.2）
+
+- 用户指出 gacc 已有 `bin/socks-relay.py`：本地无认证 SOCKS5 → 上游带认证 SOCKS5（Firefox/Playwright 都不支持 SOCKS5 认证）。
+- 复用该脚本（vendored `sources/_socks_relay.py`）：`LINUXDO_PROXY_UPSTREAM=192.168.254.253:18886`，出口 **129.146.247.77**，与浏览器 cookie IP 一致；`LINUXDO_PROXY_USER/PASS` 在 config.json（600）。
+- 源改用 Playwright **Firefox** + `LINUXDO_USER_AGENT=...Firefox/161.0` + `LINUXDO_COOKIE`；线上实测 `linuxdo:20`，status ok。
+- 路由器未改：之前加的 PassWall 1092/1093 已删除，1090 random 原样。config 备份 `config.json.bak-linuxdo-firefox-20261204-220128`。
+- Firefox 安装加入 `update-reach-venv.sh` / `entrypoint.sh`；updater 的 `install-deps firefox` 补了 `PLAYWRIGHT_NODEJS_PATH=/usr/bin/node`（否则 bundled node 缺 libatomic）。
+- Truth Social 仍是 Cloudflare 403；需要它自己域名的 cf_clearance 或浏览器路径，未在本轮解决。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
