@@ -132,6 +132,13 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - **Truth Social**：0 条；直接 `/api/v2/search` 返回 **403 `Just a moment...`**（Cloudflare）。token 未能证明失效，是出口被 CF 挡；需要美国住宅出口，换 token 不一定解决。
 - 结论：这三个里只有知乎健康；另两个是基础设施限制，不在代码层修。
 
+## linux.do 新 cookie 复测（2026-12-04 21:39）
+
+- 用户提供新 `LINUXDO_COOKIE`（len=1915），`credential set` 成功，watcher 已应用。
+- `search(sources=["linuxdo"])` 仍 0；日志 `Expecting value: line 1 column 1`，Playwright 拿到的仍是 Cloudflare challenge HTML。
+- 结论：不是 cookie 没写进去；`cf_clearance` 绑 IP+UA，源里 UA 是 Chrome 126、容器出口是 PassWall 1090（约 145.241.242.232），与用户浏览器生成 cookie 时的 UA/出口很可能不一致。需要用户提供生成 cookie 的浏览器 UA + `api.ipify.org` 出口，才能判断是改 UA 还是改路由。
+- 未再重试；NO_PROXY 实验已回滚。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
