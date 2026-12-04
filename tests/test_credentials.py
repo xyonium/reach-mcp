@@ -78,3 +78,76 @@ def test_is_secret_env():
     assert is_secret_env("YTDLP_COOKIES") is False
     assert is_secret_env("XHS_MCP_URL") is False
     assert "XUEQIU_COOKIE" in SECRET_ENV
+
+
+def test_install_overlay_missing_file_returns_false(tmp_path):
+    from reach_mcp.credentials import install_overlay, stop_watcher
+
+    stop_watcher()
+    try:
+        assert install_overlay(tmp_path / "nope.json", watch=False) is False
+    finally:
+        stop_watcher()
+
+
+def test_reload_if_changed_applies_new_value(tmp_path):
+    import time
+
+    from reach_mcp.credentials import install_overlay, reload_if_changed, stop_watcher
+
+    path = _write_overlay(tmp_path, {"credentials": {"XUEQIU_COOKIE": "one"}})
+    stop_watcher()
+    try:
+        assert install_overlay(path, watch=False) is True
+        assert os.environ["XUEQIU_COOKIE"] == "one"
+        time.sleep(0.01)
+        path.write_text(json.dumps({"credentials": {"XUEQIU_COOKIE": "two"}}), encoding="utf-8")
+        assert reload_if_changed() == ["XUEQIU_COOKIE"]
+        assert os.environ["XUEQIU_COOKIE"] == "two"
+    finally:
+        stop_watcher()
+
+
+def test_reload_if_changed_keeps_last_good_on_bad_json(tmp_path):
+    import time
+
+    from reach_mcp.credentials import install_overlay, reload_if_changed, stop_watcher
+
+    path = _write_overlay(tmp_path, {"credentials": {"XUEQIU_COOKIE": "good"}})
+    stop_watcher()
+    try:
+        install_overlay(path, watch=False)
+        time.sleep(0.01)
+        path.write_text("{bad", encoding="utf-8")
+        assert reload_if_changed() == []
+        assert os.environ["XUEQIU_COOKIE"] == "good"
+    finally:
+        stop_watcher()
+
+
+def test_watcher_applies_within_timeout(tmp_path):
+    import time
+
+    from reach_mcp.credentials import install_overlay, stop_watcher
+
+    path = _write_overlay(tmp_path, {"credentials": {"XUEQIU_COOKIE": "one"}})
+    stop_watcher()
+    try:
+        install_overlay(path, watch=True, interval=0.02)
+        path.write_text(json.dumps({"credentials": {"XUEQIU_COOKIE": "two"}}), encoding="utf-8")
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline and os.environ.get("XUEQIU_COOKIE") != "two":
+            time.sleep(0.01)
+        assert os.environ["XUEQIU_COOKIE"] == "two"
+    finally:
+        stop_watcher()
+
+
+def test_persist_writes_0600_and_merges(tmp_path):
+    from reach_mcp.credentials import load_overlay, persist
+
+    path = tmp_path / "credentials.json"
+    assert persist({"XUEQIU_COOKIE": "one"}, path=path) is True
+    assert (path.stat().st_mode & 0o777) == 0o600
+    assert persist({"ZHIHU_COOKIE": "two"}, path=path) is True
+    assert load_overlay(path) == {"XUEQIU_COOKIE": "one", "ZHIHU_COOKIE": "two"}

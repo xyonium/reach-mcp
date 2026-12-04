@@ -10,9 +10,12 @@ Design: docs/superpowers/specs/2026-12-03-credential-lifecycle-design.md
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
+import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -229,3 +232,141 @@ def restore_baseline() -> None:
     for key in list(_BASELINE):
         _restore_key(key)
     _APPLIED.clear()
+
+
+# --- hot reload -------------------------------------------------------------
+
+_WATCHER: threading.Thread | None = None
+_STOP = threading.Event()
+_INSTALLED_PATH: Path | None = None
+_LAST_MTIME_NS: int | None = None
+
+
+def install_overlay(
+    path: str | Path | None = None, watch: bool = True, interval: float = 5.0
+) -> bool:
+    """Apply the overlay once and optionally watch it for edits."""
+    global _INSTALLED_PATH, _LAST_MTIME_NS
+    stop_watcher()
+    target = Path(path) if path is not None else overlay_path()
+    if not target.exists():
+        return False
+    _INSTALLED_PATH = target
+    try:
+        _LAST_MTIME_NS = target.stat().st_mtime_ns
+        apply_overlay(load_overlay(target))
+    except (OSError, CredentialFileError) as exc:
+        log.warning("credentials: cannot apply %s (%s); will retry on change", target, exc)
+    if watch:
+        _STOP.clear()
+        _WATCHER = threading.Thread(
+            target=_watch_loop, args=(interval,), name="credentials-watcher", daemon=True
+        )
+        _WATCHER.start()
+    return True
+
+
+def _watch_loop(interval: float) -> None:
+    while not _STOP.wait(interval):
+        try:
+            reload_if_changed()
+        except Exception:  # noqa: BLE001 - a watcher must never kill the server
+            log.warning("credentials: watcher reload failed", exc_info=True)
+
+
+def reload_if_changed() -> list[str]:
+    """Re-read the installed overlay if its mtime changed; keep last good on error."""
+    global _LAST_MTIME_NS
+    target = _INSTALLED_PATH
+    if target is None or not target.exists():
+        return []
+    try:
+        mtime = target.stat().st_mtime_ns
+    except OSError:
+        return []
+    if mtime == _LAST_MTIME_NS:
+        return []
+    _LAST_MTIME_NS = mtime
+    try:
+        values = load_overlay(target)
+    except CredentialFileError as exc:
+        log.warning("credentials: keeping last good overlay (%s)", exc)
+        return []
+    changed = apply_overlay(values)
+    if changed:
+        log.info("credentials: applied %s", ", ".join(changed))
+    return changed
+
+
+def stop_watcher() -> None:
+    global _WATCHER
+    thread, _WATCHER = _WATCHER, None
+    if thread is not None:
+        _STOP.set()
+        thread.join(timeout=1.0)
+    _STOP.clear()
+
+
+def persist(values: dict[str, str], path: Path | None = None) -> bool:
+    """Merge values into the overlay atomically (0600, flock, tmp+replace)."""
+    target = Path(path) if path is not None else overlay_path()
+    unknown = [key for key in values if key not in SECRET_ENV]
+    if unknown:
+        raise CredentialFileError(f"not an overlay credential: {', '.join(unknown)}")
+    if not target.parent.exists():
+        log.warning("credentials: overlay directory %s does not exist", target.parent)
+        return False
+
+    lock_path = target.with_name(target.name + ".lock")
+    try:
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        log.warning("credentials: cannot open lock %s (%s)", lock_path, exc)
+        return False
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            existing = load_overlay(target)
+        except CredentialFileError:
+            existing = {}
+        merged = {**existing, **values}
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(target.parent), prefix=".credentials.", suffix=".tmp"
+        )
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {"schema_version": 1, "credentials": merged},
+                    fh,
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, target)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        _chown_like_config(target)
+        return True
+    except OSError as exc:
+        log.warning("credentials: cannot write %s (%s)", target, exc)
+        return False
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def _chown_like_config(target: Path) -> None:
+    """Best-effort: match config.json's owner so the host user can back it up."""
+    try:
+        ref = target.parent / "config.json"
+        st = ref.stat()
+        os.chown(target, st.st_uid, st.st_gid)
+    except OSError:
+        log.warning("credentials: could not chown %s (host backup may need root)", target)
