@@ -995,3 +995,95 @@ async def test_weibo_418_sets_cooldown(monkeypatch):
     clock.now = 101.0
     assert await wb._visitor_cookies() is None
     assert calls["n"] == 1
+
+
+def _http_error(url: str, code: int, body: bytes):
+    import io
+    import urllib.error
+
+    return urllib.error.HTTPError(url, code, "Bad Request", {}, io.BytesIO(body))
+
+
+@pytest.mark.asyncio
+async def test_xueqiu_400016_sets_expired_notice(monkeypatch):
+    monkeypatch.setenv("XUEQIU_COOKIE", "xq_a_token=abc")
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._has_cli", lambda: False)
+
+    def boom(url, timeout=20):
+        raise _http_error(url, 400, b'{"error_code":"400016"}')
+
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._get_json", boom)
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._fetch_via_api", AsyncMock(return_value=[]))
+    set_client(AsyncMock())
+    src = get_source("xueqiu")
+    rows = await src.fetch("茅台", 30, 10)
+    assert rows == []
+    assert src.last_notice and "400016" in src.last_notice and "expired" in src.last_notice
+
+
+@pytest.mark.asyncio
+async def test_xueqiu_403_sets_blocked_notice(monkeypatch):
+    monkeypatch.setenv("XUEQIU_COOKIE", "xq_a_token=abc")
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._has_cli", lambda: False)
+
+    def boom(url, timeout=20):
+        raise _http_error(url, 403, b"blocked")
+
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._get_json", boom)
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._fetch_via_api", AsyncMock(return_value=[]))
+    set_client(AsyncMock())
+    src = get_source("xueqiu")
+    await src.fetch("茅台", 30, 10)
+    assert src.last_notice and "blocked" in src.last_notice
+
+
+@pytest.mark.asyncio
+async def test_xueqiu_network_sets_network_notice(monkeypatch):
+    monkeypatch.setenv("XUEQIU_COOKIE", "xq_a_token=abc")
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._has_cli", lambda: False)
+    monkeypatch.setattr(
+        "reach_mcp.sources.xueqiu._get_json",
+        lambda url, timeout=20: (_ for _ in ()).throw(OSError("network down")),
+    )
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._fetch_via_api", AsyncMock(return_value=[]))
+    set_client(AsyncMock())
+    src = get_source("xueqiu")
+    await src.fetch("茅台", 30, 10)
+    assert src.last_notice and "network" in src.last_notice.lower()
+
+
+@pytest.mark.asyncio
+async def test_xueqiu_200_empty_has_no_auth_notice(monkeypatch):
+    monkeypatch.setenv("XUEQIU_COOKIE", "xq_a_token=abc")
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._has_cli", lambda: False)
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._get_json", lambda url, timeout=20: {"stocks": []})
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._fetch_via_api", AsyncMock(return_value=[]))
+    set_client(AsyncMock())
+    src = get_source("xueqiu")
+    await src.fetch("nothing", 30, 10)
+    assert src.last_notice is None
+
+
+@pytest.mark.asyncio
+async def test_xueqiu_auth_failure_still_falls_back(monkeypatch):
+    monkeypatch.setenv("XUEQIU_COOKIE", "xq_a_token=abc")
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._has_cli", lambda: False)
+
+    def boom(url, timeout=20):
+        raise _http_error(url, 400, b'{"error_code":"400016"}')
+
+    fallback = Row(
+        source="xueqiu",
+        id="600519",
+        title="贵州茅台",
+        url="https://xueqiu.com/S/600519",
+        author=None,
+        date=None,
+        engagement={},
+        text="",
+    )
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._get_json", boom)
+    monkeypatch.setattr("reach_mcp.sources.xueqiu._fetch_via_api", AsyncMock(return_value=[fallback]))
+    set_client(AsyncMock())
+    rows = await get_source("xueqiu").fetch("茅台", 30, 10)
+    assert rows == [fallback]
