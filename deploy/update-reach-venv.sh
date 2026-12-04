@@ -72,7 +72,7 @@ NEXT="$BASE/reach-venv-${SAFE}-$(date -u +%Y%m%d%H%M%S)"
 echo "[reach-update] installing reach-mcp[tiktok]==$LATEST -> $NEXT"
 
 uv venv "$NEXT"
-ARGS=(pip install --refresh --python "$NEXT/bin/python")
+ARGS=(pip install --no-cache --refresh --python "$NEXT/bin/python")
 if [ -f "$BASE/uv-constraints.txt" ]; then
   ARGS+=(-c "$BASE/uv-constraints.txt")
 fi
