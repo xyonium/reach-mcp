@@ -51,11 +51,16 @@ python -m build                            # wheel（发布前验证 vendor/pack
 - 凭据获取步骤在 `docs/CREDENTIALS.md`；README「Configuration」有完整 env 表。
 - 常见分组：LLM 网关（`OPENAI_BASE_URL`/`OPENAI_API_KEY`）、Searxng（`SEARXNG_URL`）、Jina、GitHub（`GITHUB_BASE_URL` 或 `GH_TOKEN`）、X（`AUTH_TOKEN`/`CT0`）、Bluesky、Truth Social、Apify、ScrapeCreators、小红书 companion、微博/知乎/头条、雪球、Whisper、Exa/Firecrawl/Tavily（走 key-rotator）。
 - `api-key-rotator:8788` 的 `*_BASE_URL` + dummy-key 模式见记忆；新增走 rotator 的服务必须把 host 加进 `NO_PROXY`/`no_proxy`。
+- **凭据生命周期（2026-12）**：登录态密钥的权威来源是 `/config/credentials.json`（0600，overlay），`config.json` 只是 fallback；`install_overlay()` 启动时应用 + 5s watcher，改完不用重启 mcpo。代码在 `src/reach_mcp/credentials.py`、`credential_probes.py`、`doctor.py`、`credential_cli.py`。
+  - 续期：`docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set NAME`（stdin）；体检：`doctor --mcpo-config /config/config.json`。host cron 每天 04:40 + 0–30min 抖动，日志 `/home/eli/logs/reach-credentials.log`。
+  - 分三层：A 真刷新（小宇宙；当前 token 已 401，需重登）、B 可重铸（微博 visitor、雪球 guest 实验）、C 人工（雪球/知乎/linux.do/X/YouTube/XHS/Truth）。**不要自动登录/过验证码/换指纹**；知乎不探测（WAF 反噬）。
+  - 新增 source 若需要登录态：登记到 `REGISTRY`，写 probe + `docs/CREDENTIALS.md` 的 tier/续期说明；不要在 source 里硬编码 cookie 文件或刷新逻辑。
 
 ## 部署
 
 - 生产：`eli@dockerno1` 的 `mcpo` 容器；宿主目录 `/mnt/docker/mcpserver/`。
   - `config.json`：每个 server 的启动命令与 env（改前备份 `.bak-*`，改后 `python3 -m json.tool` 校验）。
+  - `credentials.json` / `credential-status.json` 也在 `/config`，统一 0600；不要把这两个文件写进仓库或日志。换 cookie 用 `credential set`，**不要**改 config + 重启。
   - `entrypoint.sh`：仓库 `deploy/entrypoint.sh` 是源文件；**改完要同步到宿主**（当前两者 sha256 一致）。
 - reach 的启动参数：`/config/reach-venv/bin/reach-mcp --transport stdio`。venv 由 `/config/update-reach-venv.sh` 从 PyPI 最新版安装/更新：启动时先用现有 venv，后台检查新版，安装验证后原子切换 symlink，不阻塞启动。**不 pin 版本**，跟随 PyPI 最新。`[tiktok]` extra 保留；chromium 在 `/config/ms-playwright`（当前 1255）。Playwright 自带 node 缺 `libatomic.so.1`，entrypoint 用 `PLAYWRIGHT_NODEJS_PATH=/usr/bin/node`；容器重建后 entrypoint 会按需 `playwright install-deps chromium` 补系统库。
 - `UV_CONSTRAINT=/config/uv-constraints.txt` 固定 `mcp<2`；mcpo 0.0.20 与部分子 server 不兼容 mcp 2.x，**不要删**。

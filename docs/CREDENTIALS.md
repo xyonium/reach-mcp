@@ -312,3 +312,62 @@ https://www.defensenews.com/arc/outboundfeeds/rss/?outputType=xml
 | `TRUTHSOCIAL_TOKEN` | ❌ | DevTools 抓 bearer(上文第 9 条) |
 | `JINA_API_KEY` | ❌ | [jina.ai](https://jina.ai/keys/) |
 | `RSS_FEEDS` | 未配 | 上文第 4 级清单,建议先配 `hnrss.org/frontpage` + `federalreserve.gov/feeds/press_all.xml` + `feeds.bbci.co.uk/news/world/rss.xml` 三件套 |
+
+---
+
+## 生命周期与续期（2026-12 新增）
+
+凭据现在分三层维护，**不要再把新 cookie 只写进 `config.json` 然后重启 mcpo**。
+
+### 三个概念
+
+| 文件 | 作用 | 权限 |
+|---|---|---|
+| `/config/credentials.json` | 登录态密钥的**权威 overlay**；改完 5 秒内生效，无需重启 | 0600 |
+| `/config/credential-status.json` | 最近一次体检结果（`doctor` 写；`list_sources.auth` 读） | 0600 |
+| `/config/config.json` | 启动 env 的 fallback；overlay 优先 | 0600 |
+
+`YTDLP_COOKIES`（文件路径）和 `XHS_MCP_URL`（URL）**不是** overlay 密钥，不能 `credential set`；YouTube 换 `cookies.txt`、小红书走 companion 扫码。
+
+### 三层
+
+| 层级 | 谁 | 怎么续 |
+|---|---|---|
+| A 真刷新 | 小宇宙 | `app_auth_tokens.refresh`（会轮换 refresh token；当前生产 token 已 401，需短信重登一次） |
+| B 可重铸 | 微博 visitor、雪球 guest（实验） | 失败时重铸；微博 45 min TTL + 418/429 冷却 30 min |
+| C 人工 | 雪球登录 cookie、知乎、linux.do、X、YouTube、小红书、Truth | 重新登录/扫码/导出后 `credential set`；**不要自动登录** |
+
+### 常用命令
+
+```bash
+# 看状态（不发请求）
+docker exec mcpo /config/reach-venv/bin/reach-mcp credential list
+
+# 写一个 cookie/token（stdin，避免 shell history；5 秒生效，不重启）
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < /path/to/cookie.txt
+
+# 每日体检（host cron 也会跑；失败 exit 2）
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json
+
+# 只测一个分组
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json --only xueqiu
+```
+
+`list_sources` 的 `auth` 字段：`ok` / `expired`（要重登）/ `blocked`（WAF/限流）/ `missing`（没配）/ `unknown`（人工层，不探测）；超过 10 天未体检也显示 `unknown`。
+
+### 反机器人纪律（重要）
+
+- 体检每天最多 1 次，04:40 起 0–30 min 随机抖动，串行，单凭据单请求，不重试 4xx。
+- `expired`/`blocked` 后 7 天内不再探测同一值；换了值（fingerprint 变）才立刻重测。
+- **不自动登录、不过验证码、不换 UA/IP/指纹**。定时登录比 cookie 过期更容易被封。
+- 知乎故意不探测：带死 cookie 打 `search_v3` 会 WAF 反噬，连热榜一起 401。
+
+### 各站续期要点
+
+- **雪球**：`400016` = 登录 cookie 失效，没有 refresh 端点。浏览器重登 → 导出 `xueqiu.com` 的 Cookie header → `credential set XUEQIU_COOKIE`。公开 suggest 只能出股票代码。
+- **知乎**：`z_c0` 通常 7–14 天；重登后复制完整 Cookie header。搜索失败会自动降级热榜，NOTICE 会写清楚。
+- **X**：`auth_token` + `ct0` 必须来自同一次会话；退出全部设备/改密会一起失效。重登后一起换。
+- **linux.do**：`cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时随时失效，属基础设施限制。
+- **YouTube**：导出 `cookies.txt` 后关掉那个浏览器 profile；继续用同一浏览器会 1–2 小时就轮换失效。
+- **小红书**：companion 单网页会话；扫码后不要在别的网页端登同一账号，否则会把 MCP 踢下线。
+- **小宇宙**：2026-12-04 实测现有 refresh token 已 401（不是“能刷新但没持久化”）。需要按第 11 条重新短信登录；登录后 `credential set XIAOYUZHOU_ACCESS_TOKEN` 和 `XIAOYUZHOU_REFRESH_TOKEN` 各写一次。刷新会轮换 refresh token，当前代码还没持久化轮换值，重登后先观察，别频繁刷新。

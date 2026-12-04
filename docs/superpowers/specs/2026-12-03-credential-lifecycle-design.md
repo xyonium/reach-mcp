@@ -1,7 +1,7 @@
 # reach-mcp 凭据生命周期设计（v1）
 
 - 日期：2026-12-03
-- 状态：待批准
+- 状态：已批准（2026-12-04）；实施结果见 §13
 - 范围：reach-mcp 的登录态 cookie / token（微博、雪球、知乎、linux.do、X、YouTube、小红书、小宇宙）
 - 不在范围：API key（Jina/Brave/Apify/Exa 等，继续由 key-rotator 管）；自动登录 / 验证码绕过
 
@@ -367,3 +367,10 @@ reach-mcp credential remove NAME
 - 数据中心 IP + 浏览器 IP 不一致，linux.do 的 `cf_clearance`、小红书单会话、知乎风控都可能随时失效；这是基础设施限制，不是代码能修的。
 - 小宇宙 refresh token 轮换后，config.json 里的旧值就是死的；回滚到旧版本前要接受这一点。
 - 体检请求本身仍是自动化流量；已经压到每天 ≤3 次、串行、抖动，但不能保证 100% 不被风控。
+
+
+## 13. 实施结果（2026-12-04）
+
+- P0/P1 已实现：overlay + watcher、`credential set/list/remove`、`doctor`、probes、`list_sources.auth`、微博/雪球 NOTICE 修正。
+- 小宇宙 spike **失败**：真实 `app_auth_tokens.refresh` 返回 401 openresty，现有 refresh token 已经是死的。按计划把 P2 轮换持久化代码跳过；小宇宙当前是人工层，需短信重登。
+- 部署：0.8.0 发布后创建 `/config/credentials.json`，`update-reach-venv.sh` + restart，安装 host cron。
