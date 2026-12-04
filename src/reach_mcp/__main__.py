@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 
 import uvicorn
 
@@ -12,6 +13,15 @@ from reach_mcp.server import build_app
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "credential":
+        from reach_mcp.credential_cli import credential_main
+
+        raise SystemExit(credential_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from reach_mcp.doctor import doctor_main
+
+        raise SystemExit(doctor_main(sys.argv[2:]))
+
     parser = argparse.ArgumentParser(prog="reach-mcp")
     parser.add_argument(
         "--transport",

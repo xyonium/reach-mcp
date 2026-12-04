@@ -472,3 +472,25 @@ def _is_stale(checked_at: str, max_age_days: int) -> bool:
 def credential_fingerprint(names: tuple[str, ...]) -> str:
     raw = "\x00".join(f"{name}={os.environ.get(name, '')}" for name in sorted(names))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def drop_overlay_key(name: str, path: Path | None = None) -> bool:
+    """Remove one key from the overlay (rotating keys must go through re-login)."""
+    if name not in SECRET_ENV:
+        raise CredentialFileError(f"not an overlay credential: {name}")
+    target = Path(path) if path is not None else overlay_path()
+    if not target.exists():
+        return False
+    lock_path = target.with_name(target.name + ".lock")
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        existing = load_overlay(target)
+        if name not in existing:
+            return False
+        existing.pop(name)
+        _write_json_atomic(target, {"schema_version": 1, "credentials": existing})
+        return True
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
