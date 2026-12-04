@@ -116,6 +116,7 @@ async def _run_doctor(argv: list[str] | None) -> int:
         fingerprint = credential_fingerprint(spec.probe_gate or spec.env)
         if (
             not args.force
+            and not spec.probe_always
             and previous.get("state") in FAIL_STATES
             and previous.get("fingerprint") == fingerprint
             and _is_future(previous.get("next_probe_after"))

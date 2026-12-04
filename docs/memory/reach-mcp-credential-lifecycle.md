@@ -111,6 +111,14 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 线上实测 `search(query="商业", category=["podcast"], synthesize=false, limit=3)` → HTTP 200，`podcast:13`，items 含 `audio_url`/`duration_min`，无 xiaoyuzhou 噪声。
 - `xiaoyuzhou` 仍 available=true（overlay 里旧 token），但不在 podcast category，只能显式请求；后续可清理旧 token 或等 App token。
 
+## YouTube 误报修复（0.9.1，2026-12-04）
+
+- 用户换了 `/config/youtube_cookies.txt`（2362 bytes，2026-12-04 07:33 UTC），实测 `search(sources=["youtube"], query="OpenAI")` → `youtube:20`，cookie 登录态可用。
+- 旧 `probe_youtube` 取所有 cookie 的 **min expiry**；`YSC` 只到 2026-12-05，导致 doctor 误报“expires soon/expired”。改为：优先看 auth cookie（`LOGIN_INFO`/`SID`/`SAPISID` 等）的 **max expiry**，detail 里附最短 cookie 日期。
+- 换文件后 doctor 仍显示旧 `expired`，因为 `probe_gate` 指纹只含 `YTDLP_COOKIES` 路径、`next_probe_after` 7 天内跳过。新增 `CredentialSpec.probe_always`，YouTube 设为 True：每次 doctor 都重读文件（本地解析，无网络）。
+- 文件权限从 664 改为 600；docs §9.5 补充验证顺序和 `--force`。
+- `fetch_content` 单个视频返回 500 "no content" 是既有行为（无字幕/IP 限制），不是 cookie 过期。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。

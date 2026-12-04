@@ -57,6 +57,24 @@ async def probe_xueqiu() -> ProbeResult:
     return ProbeResult("ok", f"200 ({len(rows)} row(s))")
 
 
+_YOUTUBE_AUTH_COOKIES = frozenset(
+    {
+        "SID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SAPISID",
+        "LOGIN_INFO",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+    }
+)
+
+
 def probe_youtube() -> ProbeResult:
     raw = os.environ.get("YTDLP_COOKIES", "").strip()
     if not raw:
@@ -69,7 +87,7 @@ def probe_youtube() -> ProbeResult:
     except OSError as exc:
         return ProbeResult("error", f"cannot read cookies.txt: {exc}")
 
-    expiries: list[int] = []
+    cookies: list[tuple[str, int]] = []
     for line in lines:
         line = line.strip()
         if not line:
@@ -86,17 +104,29 @@ def probe_youtube() -> ProbeResult:
         except ValueError:
             continue
         if expiry > 0:
-            expiries.append(expiry)
-    if not expiries:
+            cookies.append((parts[5], expiry))
+    if not cookies:
         return ProbeResult("error", "cookies.txt has no expiry column")
-    soonest = min(expiries)
-    when = datetime.fromtimestamp(soonest, tz=timezone.utc)
-    if soonest <= int(datetime.now(timezone.utc).timestamp()):
-        return ProbeResult("expired", f"cookies.txt expired {when:%Y-%m-%d}")
-    if when <= datetime.now(timezone.utc) + timedelta(days=14):
-        return ProbeResult("ok", f"cookies.txt expires soon ({when:%Y-%m-%d})")
-    return ProbeResult("ok", f"cookies.txt expires {when:%Y-%m-%d}")
 
+    # YSC/visitor cookies are short-lived by design; the login state lives in
+    # the auth cookies (SID/LOGIN_INFO/...). Judging by the minimum expiry makes
+    # a perfectly valid file look "expired" within a day. Use the longest-lived
+    # auth cookie instead, and mention the shortest cookie as secondary info.
+    auth = [expiry for name, expiry in cookies if name in _YOUTUBE_AUTH_COOKIES]
+    relevant = auth or [expiry for _, expiry in cookies]
+    latest = max(relevant)
+    shortest = min(expiry for _, expiry in cookies)
+    when = datetime.fromtimestamp(latest, tz=timezone.utc)
+    label = "login" if auth else "cookies.txt"
+    if latest <= int(datetime.now(timezone.utc).timestamp()):
+        return ProbeResult("expired", f"{label} expired {when:%Y-%m-%d}")
+    detail = f"{label} expires {when:%Y-%m-%d}"
+    if shortest < latest:
+        short_when = datetime.fromtimestamp(shortest, tz=timezone.utc)
+        detail += f" (shortest cookie {short_when:%Y-%m-%d})"
+    if when <= datetime.now(timezone.utc) + timedelta(days=14):
+        return ProbeResult("ok", detail.replace("expires", "expires soon", 1))
+    return ProbeResult("ok", detail)
 
 async def probe_xiaohongshu() -> ProbeResult:
     url = os.environ.get("XHS_MCP_URL", "").strip()

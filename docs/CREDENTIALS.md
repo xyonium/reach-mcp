@@ -221,8 +221,13 @@ YTDLP_PROXY=socks5://<住宅代理>:<port>    # 或 http://...
 7. 验证过期列（不跑网络）：
 
    ```bash
+   docker exec mcpo chmod 600 /config/youtube_cookies.txt
    docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json --only youtube
    ```
+
+   `doctor` 现在看**登录态 cookie**（`LOGIN_INFO`/`SID`/`SAPISID` 等）的到期，不再被 `YSC` 这种短命 cookie 误判成明天过期；如果 detail 里出现 "shortest cookie"，那是 `YSC` 的正常短周期，登录仍然有效。0.9.1 起换文件后会自动重读；旧版若仍显示 `expired`，加 `--force`。
+
+   > 验证顺序：先 `doctor --only youtube` 看 `ok`，再跑一次真实搜索。搜索能出结果说明 cookie 登录态可用；`fetch_content` 仍可能返回 "no content"（该视频无字幕，或数据中心 IP 拿不到可播放格式），这属于已知基础设施限制，不是 cookie 过期。
 
    期望 `youtube ok cookies.txt expires YYYY-MM-DD`；`expired` 就是文件里的过期时间已经过了。
 

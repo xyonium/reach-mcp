@@ -115,6 +115,41 @@ def test_doctor_skips_next_probe_after(tmp_path, monkeypatch):
     assert called is False
 
 
+def test_doctor_probe_always_rereads_youtube_file(tmp_path, monkeypatch):
+    import reach_mcp.doctor as doc
+
+    cookies = tmp_path / "cookies.txt"
+    cookies.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    monkeypatch.setenv("YTDLP_COOKIES", str(cookies))
+    future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    write_status(
+        {
+            "youtube": {
+                "state": "expired",
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+                "detail": "old file",
+                "fingerprint": credential_fingerprint(("YTDLP_COOKIES",)),
+                "next_probe_after": future,
+            }
+        },
+        path=tmp_path / "status.json",
+    )
+    called = False
+
+    def run():
+        nonlocal called
+        called = True
+        return ProbeResult("ok", "fresh file")
+
+    monkeypatch.setattr(doc, "PROBES", {"youtube": run})
+    code = doc.run_doctor(
+        ["--only", "youtube", "--json", str(tmp_path / "status.json")]
+    )
+    assert code == 0
+    assert called is True
+    assert read_status(tmp_path / "status.json")["credentials"]["youtube"]["state"] == "ok"
+
+
 def test_doctor_force_ignores_next_probe_after(tmp_path, monkeypatch):
     import reach_mcp.doctor as doc
 

@@ -30,7 +30,7 @@ from reach_mcp.synthesize import brief, rerank
 log = logging.getLogger(__name__)
 
 _SEARCH_DESC = (
-    "Search up to 33 social & web sources in parallel, score by engagement, "
+    "Search up to 34 social & web sources in parallel, score by engagement, "
     "and synthesize a cited brief. YOU control scope.\n\n"
     "Best scoping: `category` — social: x, reddit, instagram, threads, tiktok, "
     "xiaohongshu, weibo, zhihu, douban, toutiao, linuxdo, bilibili, youtube, "

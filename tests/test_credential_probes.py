@@ -104,6 +104,49 @@ def test_probe_youtube_ok(tmp_path, monkeypatch):
     assert probe_youtube().state == "ok"
 
 
+def test_probe_youtube_ignores_short_lived_cookie(tmp_path, monkeypatch):
+    now = int(time.time())
+    path = tmp_path / "cookies.txt"
+    path.write_text(
+        "# Netscape HTTP Cookie File\n"
+        f".youtube.com\tTRUE\t/\tTRUE\t{now - 86400}\tYSC\tshort\n"
+        f"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t{now + 365 * 86400}\tLOGIN_INFO\tlong\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("YTDLP_COOKIES", str(path))
+    result = probe_youtube()
+    assert result.state == "ok"
+    assert "login" in result.detail.lower()
+
+
+def test_probe_youtube_auth_cookie_expiry_wins_over_future_ysc(tmp_path, monkeypatch):
+    now = int(time.time())
+    path = tmp_path / "cookies.txt"
+    path.write_text(
+        "# Netscape HTTP Cookie File\n"
+        f".youtube.com\tTRUE\t/\tTRUE\t{now + 365 * 86400}\tYSC\tfuture\n"
+        f"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t{now - 86400}\tLOGIN_INFO\told\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("YTDLP_COOKIES", str(path))
+    assert probe_youtube().state == "expired"
+
+
+def test_probe_youtube_auth_cookie_expires_soon(tmp_path, monkeypatch):
+    now = int(time.time())
+    path = tmp_path / "cookies.txt"
+    path.write_text(
+        "# Netscape HTTP Cookie File\n"
+        f".youtube.com\tTRUE\t/\tTRUE\t{now + 365 * 86400}\tYSC\tfuture\n"
+        f"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t{now + 5 * 86400}\tLOGIN_INFO\tsoon\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("YTDLP_COOKIES", str(path))
+    result = probe_youtube()
+    assert result.state == "ok"
+    assert "soon" in result.detail.lower()
+
+
 def test_probe_youtube_expired(tmp_path, monkeypatch):
     path = tmp_path / "cookies.txt"
     _netscape(path, int(time.time()) - 86400)

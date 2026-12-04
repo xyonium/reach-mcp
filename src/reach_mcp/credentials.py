@@ -48,6 +48,7 @@ class CredentialSpec:
     docs: str
     probe: str | None = None
     refresh: str | None = None
+    probe_always: bool = False
 
 
 REGISTRY: dict[str, CredentialSpec] = {
@@ -123,6 +124,7 @@ REGISTRY: dict[str, CredentialSpec] = {
         rotates=False,
         docs="docs/CREDENTIALS.md#youtube",
         probe="youtube",
+        probe_always=True,
     ),
     "xiaohongshu": CredentialSpec(
         group="xiaohongshu",
