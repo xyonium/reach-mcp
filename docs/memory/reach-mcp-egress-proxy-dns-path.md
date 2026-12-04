@@ -13,3 +13,8 @@ reach-mcp/mcpo 里 HTTP_PROXY=192.168.254.253:1090。用户常以为"proxy vs di
 
 
 **2026-12-04 补充（雪球）**: `xueqiu.com` 走 mcpo 的 HTTP 代理会 `SSL: UNEXPECTED_EOF_WHILE_READING` / connection reset；同一个新 cookie 在宿主机和容器 `NO_PROXY=xueqiu.com` 下都是 200。修法：reach env 的 `NO_PROXY`/`no_proxy` 加 `xueqiu.com,.xueqiu.com`（已做）。这不是 DNS 污染，是代理出口被雪球风控；但处理方式一样——该 host 直连。
+
+
+**2026-12-04 补充（Truth Social / linux.do 的 Cloudflare 403）**：reach 的 `HTTP_PROXY`/`HTTPS_PROXY` 是 `http://192.168.254.253:1090`（iStoreOS PassWall/xray），`NO_PROXY` 只列内网；`YTDLP_PROXY` 为空。PassWall 的 `tcp_node=myshunt`（分流总节点），`Oversea`/`Proxy` 默认落到 `ZolbZqCD`（`all_balance`），当前 1090 出口约 `145.241.242.232`；其它组有 `allUS`/`allHK`/`all_DE`/`DE-bwg-HK` 等，节点本身是 SEA/FRA/HKG/SIN/LAX/AU/DE 的 VPS，没有住宅出口。
+
+实测（direct、1090、本机 SOCKS 2050/2051/2052/2053/2056/2060/2064/2065/2071）：Truth `api/v2/search` **全部 403 `Just a moment...`**，linux.do `search.json` **也全部 403**；Truth 换浏览器 UA 仍 403。结论：**换 PassWall 节点/分流域名不能解决**，是 Cloudflare 的 JS/TLS challenge，不是单纯 IP 信誉；需要住宅出口或浏览器 challenge，代价高。没有改动 PassWall 配置。
