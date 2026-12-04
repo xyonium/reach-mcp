@@ -216,7 +216,7 @@ OpenWebUI then connects to `http://mcp:8000/reach` (OpenAPI) or `http://mcp:8000
 
 ## Configuration
 
-All config is environment variables (a `Settings` dataclass). Everything is optional -- the server degrades to free-source-only mode if you set nothing.
+Most config is environment variables (a `Settings` dataclass). Session cookies/tokens can also live in `/config/credentials.json` (0600, hot-reloaded); the overlay wins over env, so use `credential set` for those. Everything is optional -- the server degrades to free-source-only mode if you set nothing.
 
 ### Quick reference
 
@@ -298,7 +298,7 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 probe Zhihu (a rejected cookie poisons its WAF). Expired/blocked values are
 not re-probed for 7 days unless the value changes. There is intentionally
 **no auto-login**: QR/SMS/CAPTCHA remains a human step. Full tiering and
-per-site renewal steps: [docs/CREDENTIALS.md](docs/CREDENTIALS.md#生命周期与续期2026-12-新增).
+per-site renewal steps: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### Credential guide
 

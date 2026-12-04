@@ -1,11 +1,89 @@
 # reach-mcp 配置获取指南
 
-按顺序从前往后逐个获取。每条都给出**准确入口 URL + 步骤**。所有值都是可选的——什么都不配,服务器也能跑,只是退化成"纯免费源"模式。**建议从上到下逐步点亮**,每点亮一个源,`list_sources` 里就多一个 `available`。
+按顺序从前往后逐个获取。每条都给出**准确入口 URL + 步骤**。所有值都是可选的——什么都不配,服务器也能跑,只是退化成"纯免费源"模式。
 
-> 配好后,把值写进你的配置处:
-> - **mcpo**:`deploy/mcpo-config.example.json` 的 `reach.env` 块
-> - **Docker / uvx**:`.env` 文件或 compose `environment`
-> 完整键名见 [README 配置参考](../README.md#configuration)。
+## 先看：凭据放在哪
+
+| 类型 | 放哪 | 怎么改 |
+|---|---|---|
+| 登录态 cookie/token（雪球、知乎、linux.do、X、Truth、小宇宙） | `/config/credentials.json`（0600，权威 overlay） | `docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set NAME`（stdin）；**5 秒生效，不重启** |
+| 静态配置 / API key（OpenAI、Searxng、Jina、Apify 等） | mcpo `config.json` 的 `reach.env`，或 `.env` | 改完重启 mcpo |
+| YouTube cookies | `/config/youtube_cookies.txt`（`YTDLP_COOKIES` 指向它） | 换文件；`doctor --only youtube` 验证 |
+| 小红书登录 | `xiaohongshu-mcp` companion 的 volume | 扫码；不要在其他网页端登同一账号 |
+
+> ⚠️ **overlay 优先于 `config.json`**：只改 `config.json` 里的 `XUEQIU_COOKIE` 不会生效；要么用 `credential set`，要么把值同步进 overlay。完整键名见 [README 配置参考](../README.md#configuration)。
+
+### 快速导航
+
+| 我要… | 看哪节 |
+|---|---|
+| 换雪球 cookie | 第 12 节 + 本文「凭据生命周期与续期」 |
+| 生成 YouTube `cookies.txt` | 第 9.5 节 |
+| 小宇宙短信重登 | 第 11 节 |
+| 换 X / Truth | 第 8 / 9 节 |
+| 换 linux.do | 第 13 节 |
+| 换知乎 | 第 14 节 |
+| 凭据体检/状态/续期 | 本文「凭据生命周期与续期」 |
+
+---
+
+## 凭据生命周期与续期（先看这里）
+
+凭据现在分三层维护，**不要再把新 cookie 只写进 `config.json` 然后重启 mcpo**。
+
+### 三个概念
+
+| 文件 | 作用 | 权限 |
+|---|---|---|
+| `/config/credentials.json` | 登录态密钥的**权威 overlay**；改完 5 秒内生效，无需重启 | 0600 |
+| `/config/credential-status.json` | 最近一次体检结果（`doctor` 写；`list_sources.auth` 读） | 0600 |
+| `/config/config.json` | 启动 env 的 fallback；overlay 优先 | 0600 |
+
+`YTDLP_COOKIES`（文件路径）和 `XHS_MCP_URL`（URL）**不是** overlay 密钥，不能 `credential set`；YouTube 换 `cookies.txt`、小红书走 companion 扫码。
+
+### 三层
+
+| 层级 | 谁 | 怎么续 |
+|---|---|---|
+| A 真刷新 | 小宇宙 | `app_auth_tokens.refresh`（会轮换 refresh token；当前生产 token 已 401，需短信重登一次） |
+| B 可重铸 | 微博 visitor、雪球 guest（实验） | 失败时重铸；微博 45 min TTL + 418/429 冷却 30 min |
+| C 人工 | 雪球登录 cookie、知乎、linux.do、X、YouTube、小红书、Truth | 重新登录/扫码/导出后 `credential set`；**不要自动登录** |
+
+### 常用命令
+
+```bash
+# 看状态（不发请求）
+docker exec mcpo /config/reach-venv/bin/reach-mcp credential list
+
+# 写一个 cookie/token（stdin，避免 shell history；5 秒生效，不重启）
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < /path/to/cookie.txt
+
+# 每日体检（host cron 也会跑；失败 exit 2）
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json
+
+# 只测一个分组
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json --only xueqiu
+```
+
+`list_sources` 的 `auth` 字段：`ok` / `expired`（要重登）/ `blocked`（WAF/限流）/ `missing`（没配）/ `unknown`（人工层，不探测）；超过 10 天未体检也显示 `unknown`。
+
+### 反机器人纪律（重要）
+
+- 体检每天最多 1 次，04:40 起 0–30 min 随机抖动，串行，单凭据单请求，不重试 4xx。
+- `expired`/`blocked` 后 7 天内不再探测同一值；换了值（fingerprint 变）才立刻重测。
+- **不自动登录、不过验证码、不换 UA/IP/指纹**。定时登录比 cookie 过期更容易被封。
+- 知乎故意不探测：带死 cookie 打 `search_v3` 会 WAF 反噬，连热榜一起 401。
+
+### 各站续期要点
+
+- **雪球**：`400016` = 登录 cookie 失效，没有 refresh 端点。浏览器重登 → 导出 `xueqiu.com` 的 Cookie header → `credential set XUEQIU_COOKIE`。公开 suggest 只能出股票代码。
+  - **`xueqiu.com` 必须在 `NO_PROXY`/`no_proxy` 里**：走容器 HTTP 代理会 `SSL: UNEXPECTED_EOF` / connection reset，看起来像 cookie 坏了；直连（宿主机或 NO_PROXY）同一个 cookie 返回 200。
+- **知乎**：`z_c0` 通常 7–14 天；重登后复制完整 Cookie header。搜索失败会自动降级热榜，NOTICE 会写清楚。
+- **X**：`auth_token` + `ct0` 必须来自同一次会话；退出全部设备/改密会一起失效。重登后一起换。
+- **linux.do**：`cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时随时失效，属基础设施限制。
+- **YouTube**：导出 `cookies.txt` 后关掉那个浏览器 profile；继续用同一浏览器会 1–2 小时就轮换失效。
+- **小红书**：companion 单网页会话；扫码后不要在别的网页端登同一账号，否则会把 MCP 踢下线。
+- **小宇宙**：2026-12-04 实测现有 refresh token 已 401（不是“能刷新但没持久化”）。需要按第 11 条重新短信登录；登录后 `credential set XIAOYUZHOU_ACCESS_TOKEN` 和 `XIAOYUZHOU_REFRESH_TOKEN` 各写一次。刷新会轮换 refresh token，当前代码还没持久化轮换值，重登后先观察，别频繁刷新。
 
 ---
 
@@ -31,7 +109,7 @@
 
 ## 第 1 级 · 免费月度配额(注册即得,每月重置,推荐配)
 
-### 3. Jina(`JINA_API_KEY`) —— 🔓 你目前还没有
+### 3. Jina(`JINA_API_KEY`)
 
 免费主后端(LinkedIn 搜索 + `read_url` 工具)。
 
@@ -76,59 +154,78 @@
 
 1. 登录 x.com → DevTools(F12)→ Application → Cookies → `x.com`
 2. 复制 `auth_token` 和 `ct0` 的值
-3. 设 `AUTH_TOKEN` / `CT0`
+3. 写入 overlay（两条命令，stdin；5 秒生效）：
+
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set AUTH_TOKEN < auth_token.txt
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set CT0 < ct0.txt
+   ```
 
 > ⚠️ 建议用**专用小号**;API 式使用可能触发平台反机器人检测。
 
-### 9. Truth Social(`TRUTHSOCIAL_TOKEN`) —— 🔓 你目前还没有
+### 9. Truth Social(`TRUTHSOCIAL_TOKEN`)
 
 用 Mastodon 兼容 API(bearer token,免费)。
 
 1. 浏览器登录 truthsocial.com
 2. DevTools(F12)→ Network 面板 → 找一个发往 `truthsocial.com` 的 API 请求
 3. 复制请求头里 `Authorization: Bearer ...` 的值(只要 token 部分)
-4. 设 `TRUTHSOCIAL_TOKEN=<bearer token>`
+4. 写入 overlay：
 
-### 9.5. YouTube(`YTDLP_COOKIES`)—— 数据中心 IP 被 bot-wall 时的解法
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set TRUTHSOCIAL_TOKEN < truth_token.txt
+   ```
 
-reach 的 youtube 源用 yt-dlp 搜 + 抓字幕。**从服务器(数据中心 IP)直连通常会被 YouTube bot-wall**("Sign in to confirm you're not a bot")—— 这不是代码问题,是 YouTube 对数据中心 IP 的限制。两种解法:
+### 9.5. YouTube(`YTDLP_COOKIES`)—— `cookies.txt` 怎么产生
 
-**方案 A(推荐):住宅 IP 出口**
-- 如果你有一个住宅 IP 的代理/中继,设 `YTDLP_PROXY`:
-  ```
-  YTDLP_PROXY=socks5://<住宅代理>:<port>    # 或 http://...
-  ```
-- 注:普通数据中心代理没用,必须是**住宅/非数据中心 IP** 出口。
+reach 的 youtube 源用 yt-dlp 搜 + 抓字幕。**从服务器（数据中心 IP）直连通常会被 YouTube bot-wall**（"Sign in to confirm you're not a bot"）——不是代码问题，是 YouTube 对数据中心 IP 的限制。
 
-**方案 B:浏览器 cookies(如果方案 A 不可用)**
+**方案 A（推荐）：住宅 IP 出口**
 
-格式说明:**`--cookies` 只认 Netscape cookies.txt 文件**,不是 JSON、也不是 `name=value; name2=value` 的 header 字符串。yt-dlp 只支持这两种输入:
+如果你有住宅 IP 的代理/中继，设 `YTDLP_PROXY`：
+
+```
+YTDLP_PROXY=socks5://<住宅代理>:<port>    # 或 http://...
+```
+
+普通数据中心代理没用，必须是**住宅/非数据中心 IP** 出口。
+
+**方案 B：浏览器 cookies**
+
+`--cookies` 只认 **Netscape cookies.txt**，不是 JSON，也不是 `name=value; ...` header 字符串。
 
 | `YTDLP_COOKIES` 值 | 用途 | 要求 |
 |---|---|---|
-| **文件路径** | `--cookies <path>` | 必须是 **Netscape 格式** 的 cookies.txt 纯文本文件 |
-| **浏览器名**(chrome/firefox) | `--cookies-from-browser` | 需要容器里装有该浏览器的 profile(容器里一般没有,不太可行) |
+| **文件路径** | `--cookies <path>` | Netscape 格式的 cookies.txt |
+| **浏览器名**（chrome/firefox） | `--cookies-from-browser` | 容器里要有该浏览器 profile（一般没有，不可行） |
 
-Netscape cookies.txt 长这样(每行一个 cookie,tab 分隔,HttpOnly 的带 `#HttpOnly_` 前缀):
-```
-# Netscape HTTP Cookie File
-#HttpOnly_.youtube.com	TRUE	/	TRUE	19241231235959	SID	xxxx...
-.youtube.com	TRUE	/	TRUE	19241231235959	LOGIN_INFO	xxxx...
-#HttpOnly_.youtube.com	TRUE	/	TRUE	19241231235959	SSID	xxxx...
-```
+**生成步骤（关键：用一次就关掉的隔离 profile）**
 
-步骤:
-1. 装浏览器插件导出 cookies.txt —— 选导出格式为 **tab-separated / Netscape**,不是 JSON:
-   - Chrome: *Get cookies.txt LOCALLY*、*Cookie-Editor*(导出格式选 "Header string" 不行,要选 "Netscape / cURL" 那种文件)
+1. 开一个**隐私窗口/无痕窗口**（或专用浏览器 profile，之后不再使用）。
+2. 在里面登录 youtube.com（普通账号即可）。
+3. 打开 `https://www.youtube.com/robots.txt`（确保 cookie 已落到 youtube.com 域）。
+4. 用插件导出 cookies.txt，格式选 **Netscape / tab-separated**：
+   - Chrome: *Get cookies.txt LOCALLY*
    - Firefox: *cookies.txt*
-2. 登录 YouTube 一次(普通账号即可)
-3. 导出 cookies.txt → 放到容器能读到的地方(如 `/config/youtube_cookies.txt`)
-4. 设 `YTDLP_COOKIES=/config/youtube_cookies.txt`(指向文件路径)
+   - Cookie-Editor 要选 "Netscape / cURL"，选 "Header string" 不行
+5. **关掉这个隐私窗口，之后不要再打开**。YouTube 会在活跃标签页里轮换 cookie；继续用同一会话，导出的文件 1–2 小时就失效。
+6. 放进容器（生产已经设 `YTDLP_COOKIES=/config/youtube_cookies.txt`，只需换文件）：
 
-   > 或者直接给浏览器名,yt-dlp 会自动从浏览器读(需要容器里有该浏览器的 profile,一般不可行):
-   > `YTDLP_COOKIES=chrome`
+   ```bash
+   docker cp youtube_cookies.txt mcpo:/config/youtube_cookies.txt
+   ```
 
-> ⚠️ 账号建议用**日常账号**,避免触发风控。cookies 会过期,失效后重新导出。
+   或直接写宿主 bind mount：`/mnt/docker/mcpserver/youtube_cookies.txt`。
+
+7. 验证过期列（不跑网络）：
+
+   ```bash
+   docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json --only youtube
+   ```
+
+   期望 `youtube ok cookies.txt expires YYYY-MM-DD`；`expired` 就是文件里的过期时间已经过了。
+
+> ⚠️ `YTDLP_COOKIES` 是**路径**，不是 cookie 内容；不要用 `credential set` 写它。cookies 会过期，失效后重新导出。
 
 ---
 
@@ -168,7 +265,7 @@ npx @modelcontextprotocol/inspector
 
 **cookies 存在 `./data` volume**——没挂 volume 则容器重建后登录态丢失,需重新扫码。无需 proxy(国内直连即可);如需要可设 `XHS_PROXY`。
 
-### 11. 小宇宙 + Whisper(`XIAOYUZHOU_ACCESS_TOKEN` + `WHISPER_BASE_URL`) —— 🔓 你目前还没有
+### 11. 小宇宙 + Whisper(`XIAOYUZHOU_ACCESS_TOKEN` + `WHISPER_BASE_URL`)
 
 小宇宙(xiaoyuzhou)播客搜索 + 转写。
 
@@ -186,7 +283,12 @@ curl -X POST https://podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code \
 curl -X POST https://podcaster-api.xiaoyuzhoufm.com/v1/auth/login-with-sms \
   -H "Content-Type: application/json;charset=UTF-8" \
   -d '{"areaCode":"+86","mobilePhoneNumber":"你的手机号","verifyCode":"收到的验证码"}'
-# 从响应头 X-Jike-Access-Token 取值 → 设 XIAOYUZHOU_ACCESS_TOKEN
+# 从响应头取 X-Jike-Access-Token / X-Jike-Refresh-Token → 分别 credential set
+```
+
+```bash
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_ACCESS_TOKEN < access.txt
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_REFRESH_TOKEN < refresh.txt
 ```
 
 没有注册?打开小宇宙 App 用手机号注册一个即可(免费,普通听众账号就行)。
@@ -204,9 +306,49 @@ curl -X POST https://podcaster-api.xiaoyuzhoufm.com/v1/auth/login-with-sms \
 1. 浏览器登录 [xueqiu.com](https://xueqiu.com)
 2. DevTools(F12)→ Application → Cookies → `xueqiu.com`
 3. 把 **所有 cookie** 导出为 `name=value; name2=value; ...` 字符串(可右键复制,或按 Cookie-Editor 插件的 "Header String" 格式)
-4. 设 `XUEQIU_COOKIE="xq_a_token=...; u=...; ..."`(完整 cookie 字符串)
+4. 写入 overlay：
+
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < xueqiu_cookie.txt
+   ```
+
+   `xueqiu.com` 必须在 `NO_PROXY`/`no_proxy`（见「凭据生命周期」），否则容器代理会 SSL EOF。
 
 > ⚠️ 用专用账号;雪球对异常 API 调用有风控。**opencli 只是获取 cookie 的方式之一,不是运行时必需**——有 cookie 字符串即可直接用 API。
+
+---
+
+### 13. linux.do(`LINUXDO_COOKIE`)—— Cloudflare + Discourse
+
+linux.do 前面有 Cloudflare；容器里纯 HTTP 带 cookie 也会 403，reach 用 playwright 种 cookie 后访问 `search.json` / `top.json`。
+
+1. 浏览器登录 [linux.do](https://linux.do)，正常过 CF 盾。
+2. DevTools(F12) → Application → Cookies → `linux.do`，导出**所有** cookie 为 `name=value; name2=value; ...`（至少含 `_forum_session`、`cf_clearance`）。
+3. 写入 overlay：
+
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set LINUXDO_COOKIE < linuxdo_cookie.txt
+   ```
+
+4. 验证：`doctor` 不探测它（人工层）；跑一次真实 search，NOTICE 说 "cookie may be stale or Cloudflare" 就是失效。
+
+> ⚠️ `cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时，刚导出的 cookie 也可能立刻 403。这是基础设施限制，不是换个 cookie 就能稳定。要稳定就得上同出口的浏览器/住宅代理。
+
+### 14. 知乎(`ZHIHU_COOKIE`)—— 可选，解锁真实搜索
+
+没有 cookie 时 reach 只能浏览热榜（按关键词过滤）；有 cookie 才能走 `search_v3` 真实搜索。
+
+1. 浏览器登录 [zhihu.com](https://www.zhihu.com)。
+2. DevTools(F12) → Network → 点任意 `zhihu.com` 请求 → 复制请求头里的 **Cookie** 整串（必须含 `z_c0`、`d_c0`）。
+3. 写入 overlay：
+
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set ZHIHU_COOKIE < zhihu_cookie.txt
+   ```
+
+4. 验证：`credential list` 会显示 `unknown`（设计上不主动探测，避免死 cookie WAF 反噬热榜）；真实 search 有结果即可。
+
+> ⚠️ `z_c0` 通常 7–14 天；失效后搜索会降级热榜，NOTICE 会写 "ZHIHU_COOKIE rejected"。
 
 ---
 
@@ -303,72 +445,3 @@ https://www.defensenews.com/arc/outboundfeeds/rss/?outputType=xml
 | GlobeNewswire 直接 feed | 400,无可用公开 URL |
 
 ---
-
-## 快速核对:你现在缺什么
-
-| 键 | 你目前 | 去哪拿 |
-|----|--------|--------|
-| `XIAOYUZHOU_ACCESS_TOKEN` | ❌ | 小宇宙手机短信登录(上文第 11 条);`WHISPER_*` 默认已指向自托管,无需注册 |
-| `TRUTHSOCIAL_TOKEN` | ❌ | DevTools 抓 bearer(上文第 9 条) |
-| `JINA_API_KEY` | ❌ | [jina.ai](https://jina.ai/keys/) |
-| `RSS_FEEDS` | 未配 | 上文第 4 级清单,建议先配 `hnrss.org/frontpage` + `federalreserve.gov/feeds/press_all.xml` + `feeds.bbci.co.uk/news/world/rss.xml` 三件套 |
-
----
-
-## 生命周期与续期（2026-12 新增）
-
-凭据现在分三层维护，**不要再把新 cookie 只写进 `config.json` 然后重启 mcpo**。
-
-### 三个概念
-
-| 文件 | 作用 | 权限 |
-|---|---|---|
-| `/config/credentials.json` | 登录态密钥的**权威 overlay**；改完 5 秒内生效，无需重启 | 0600 |
-| `/config/credential-status.json` | 最近一次体检结果（`doctor` 写；`list_sources.auth` 读） | 0600 |
-| `/config/config.json` | 启动 env 的 fallback；overlay 优先 | 0600 |
-
-`YTDLP_COOKIES`（文件路径）和 `XHS_MCP_URL`（URL）**不是** overlay 密钥，不能 `credential set`；YouTube 换 `cookies.txt`、小红书走 companion 扫码。
-
-### 三层
-
-| 层级 | 谁 | 怎么续 |
-|---|---|---|
-| A 真刷新 | 小宇宙 | `app_auth_tokens.refresh`（会轮换 refresh token；当前生产 token 已 401，需短信重登一次） |
-| B 可重铸 | 微博 visitor、雪球 guest（实验） | 失败时重铸；微博 45 min TTL + 418/429 冷却 30 min |
-| C 人工 | 雪球登录 cookie、知乎、linux.do、X、YouTube、小红书、Truth | 重新登录/扫码/导出后 `credential set`；**不要自动登录** |
-
-### 常用命令
-
-```bash
-# 看状态（不发请求）
-docker exec mcpo /config/reach-venv/bin/reach-mcp credential list
-
-# 写一个 cookie/token（stdin，避免 shell history；5 秒生效，不重启）
-docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < /path/to/cookie.txt
-
-# 每日体检（host cron 也会跑；失败 exit 2）
-docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json
-
-# 只测一个分组
-docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json --only xueqiu
-```
-
-`list_sources` 的 `auth` 字段：`ok` / `expired`（要重登）/ `blocked`（WAF/限流）/ `missing`（没配）/ `unknown`（人工层，不探测）；超过 10 天未体检也显示 `unknown`。
-
-### 反机器人纪律（重要）
-
-- 体检每天最多 1 次，04:40 起 0–30 min 随机抖动，串行，单凭据单请求，不重试 4xx。
-- `expired`/`blocked` 后 7 天内不再探测同一值；换了值（fingerprint 变）才立刻重测。
-- **不自动登录、不过验证码、不换 UA/IP/指纹**。定时登录比 cookie 过期更容易被封。
-- 知乎故意不探测：带死 cookie 打 `search_v3` 会 WAF 反噬，连热榜一起 401。
-
-### 各站续期要点
-
-- **雪球**：`400016` = 登录 cookie 失效，没有 refresh 端点。浏览器重登 → 导出 `xueqiu.com` 的 Cookie header → `credential set XUEQIU_COOKIE`。公开 suggest 只能出股票代码。
-  - **`xueqiu.com` 必须在 `NO_PROXY`/`no_proxy` 里**：走容器 HTTP 代理会 `SSL: UNEXPECTED_EOF` / connection reset，看起来像 cookie 坏了；直连（宿主机或 NO_PROXY）同一个 cookie 返回 200。
-- **知乎**：`z_c0` 通常 7–14 天；重登后复制完整 Cookie header。搜索失败会自动降级热榜，NOTICE 会写清楚。
-- **X**：`auth_token` + `ct0` 必须来自同一次会话；退出全部设备/改密会一起失效。重登后一起换。
-- **linux.do**：`cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时随时失效，属基础设施限制。
-- **YouTube**：导出 `cookies.txt` 后关掉那个浏览器 profile；继续用同一浏览器会 1–2 小时就轮换失效。
-- **小红书**：companion 单网页会话；扫码后不要在别的网页端登同一账号，否则会把 MCP 踢下线。
-- **小宇宙**：2026-12-04 实测现有 refresh token 已 401（不是“能刷新但没持久化”）。需要按第 11 条重新短信登录；登录后 `credential set XIAOYUZHOU_ACCESS_TOKEN` 和 `XIAOYUZHOU_REFRESH_TOKEN` 各写一次。刷新会轮换 refresh token，当前代码还没持久化轮换值，重登后先观察，别频繁刷新。
