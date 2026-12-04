@@ -183,3 +183,44 @@ async def test_probe_xiaoyuzhou_missing(monkeypatch):
     monkeypatch.delenv("XIAOYUZHOU_ACCESS_TOKEN", raising=False)
     monkeypatch.delenv("XIAOYUZHOU_REFRESH_TOKEN", raising=False)
     assert (await probe_xiaoyuzhou()).state == "missing"
+
+
+class _TextClient:
+    def __init__(self, text):
+        self.text = text
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, **kwargs):
+        body = kwargs.get("json") or {}
+        if body.get("method") == "initialize":
+            return _FakeResponse({"jsonrpc": "2.0", "id": 1, "result": {}})
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {"content": [{"type": "text", "text": self.text}]},
+        }
+        return _FakeResponse(payload)
+
+
+@pytest.mark.asyncio
+async def test_probe_xiaohongshu_plain_text_logged_in(monkeypatch):
+    monkeypatch.setenv("XHS_MCP_URL", "http://xiaohongshu-mcp:18060/mcp")
+    monkeypatch.setattr(
+        "reach_mcp.credential_probes.httpx.AsyncClient",
+        lambda **kw: _TextClient("✅ 已登录\n用户名: 小红薯6A701A5A\n\n你可以使用其他功能了。"),
+    )
+    assert (await probe_xiaohongshu()).state == "ok"
+
+
+@pytest.mark.asyncio
+async def test_probe_xiaohongshu_plain_text_logged_out(monkeypatch):
+    monkeypatch.setenv("XHS_MCP_URL", "http://xiaohongshu-mcp:18060/mcp")
+    monkeypatch.setattr(
+        "reach_mcp.credential_probes.httpx.AsyncClient", lambda **kw: _TextClient("❌ 未登录")
+    )
+    assert (await probe_xiaohongshu()).state == "expired"

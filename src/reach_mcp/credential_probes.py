@@ -153,11 +153,21 @@ async def probe_xiaohongshu() -> ProbeResult:
     try:
         status = json.loads(text)
     except (TypeError, ValueError):
-        return ProbeResult("error", "cannot parse check_login_status")
-    logged_in = status.get("logged_in", status.get("is_logged_in"))
-    if logged_in is True:
+        status = None
+    if isinstance(status, dict):
+        logged_in = status.get("logged_in", status.get("is_logged_in"))
+        if logged_in is True:
+            return ProbeResult("ok", "companion logged in")
+        if logged_in is False:
+            return ProbeResult("expired", "companion logged out — QR re-login required")
+    # xiaohongshu-mcp v2 returns plain text ("✅ 已登录" / "❌ 未登录"),
+    # not the JSON blob its README suggests.
+    lowered = text.lower()
+    if "未登录" in text or "登录已过期" in text or "expired" in lowered:
+        return ProbeResult("expired", "companion logged out — QR re-login required")
+    if "已登录" in text or "logged in" in lowered:
         return ProbeResult("ok", "companion logged in")
-    return ProbeResult("expired", "companion logged out — QR re-login required")
+    return ProbeResult("error", "cannot parse check_login_status")
 
 
 async def probe_xiaoyuzhou() -> ProbeResult:

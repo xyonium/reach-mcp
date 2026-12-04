@@ -36,6 +36,15 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 状态：`ok|expired|blocked|missing|unknown`；`expired/blocked` 后 7 天不重复探测同一值；换值（fingerprint 变）立刻重测；status 超过 10 天显示 unknown。
 - 纪律：每天每凭据最多 1 次探测、串行、不重试 4xx；不自动登录、不过验证码、不换 UA/IP/指纹。
 
+## 首次生产 doctor（2026-12-04 12:32 +08）
+
+- `weibo ok`（genvisitor2 200）。
+- `xueqiu expired 400016`（预期；待人工重登）。
+- `youtube expired 2026-11-13`（cookies.txt 的过期列已经过期；需重导或换住宅代理）。
+- `xiaohongshu error: cannot parse check_login_status` → 0.8.1 修复：companion v2 返回的是纯文本 `✅ 已登录`，不是 JSON。
+- `xiaoyuzhou unknown`（tokens present; refresh 未探测）。
+- `zhihu/linuxdo/x/truthsocial unknown`（人工层，不探测）。
+
 ## 小宇宙 spike 记录
 
 - 先拿无效 token 打端点：`status=401 body=<html>401 Authorization Required</html>`，确认端点是活的、路径没写错。
