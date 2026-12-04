@@ -207,3 +207,22 @@ def test_credential_fingerprint_changes_with_value(monkeypatch):
     first = credential_fingerprint(("XUEQIU_COOKIE",))
     monkeypatch.setenv("XUEQIU_COOKIE", "two")
     assert first != credential_fingerprint(("XUEQIU_COOKIE",))
+
+
+def test_reload_restores_baseline_when_file_deleted(tmp_path, monkeypatch):
+    import time
+
+    from reach_mcp.credentials import install_overlay, reload_if_changed, stop_watcher
+
+    monkeypatch.setenv("XUEQIU_COOKIE", "old")
+    path = _write_overlay(tmp_path, {"credentials": {"XUEQIU_COOKIE": "new"}})
+    stop_watcher()
+    try:
+        install_overlay(path, watch=False)
+        assert os.environ["XUEQIU_COOKIE"] == "new"
+        time.sleep(0.01)
+        path.unlink()
+        reload_if_changed()
+        assert os.environ["XUEQIU_COOKIE"] == "old"
+    finally:
+        stop_watcher()

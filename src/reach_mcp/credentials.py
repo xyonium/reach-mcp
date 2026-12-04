@@ -229,11 +229,14 @@ def _restore_key(key: str) -> None:
     _APPLIED.discard(key)
 
 
-def restore_baseline() -> None:
-    """Restore every key the overlay touched (test cleanup / full unload)."""
+def restore_baseline(include_rotating: bool = True) -> None:
+    """Restore keys the overlay touched; rotating tokens have no valid baseline."""
     for key in list(_BASELINE):
+        if not include_rotating and key in _ROTATING_ENV:
+            continue
         _restore_key(key)
-    _APPLIED.clear()
+    if include_rotating:
+        _APPLIED.clear()
 
 
 # --- hot reload -------------------------------------------------------------
@@ -280,7 +283,12 @@ def reload_if_changed() -> list[str]:
     """Re-read the installed overlay if its mtime changed; keep last good on error."""
     global _LAST_MTIME_NS
     target = _INSTALLED_PATH
-    if target is None or not target.exists():
+    if target is None:
+        return []
+    if not target.exists():
+        # The operator removed the overlay: fall back to config env for
+        # non-rotating keys (rotating tokens must stay as-is).
+        restore_baseline(include_rotating=False)
         return []
     try:
         mtime = target.stat().st_mtime_ns
