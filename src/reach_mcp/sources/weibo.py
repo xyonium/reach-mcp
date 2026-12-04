@@ -45,6 +45,7 @@ _HEADERS = {
 # flow is hours-level, not days-level: keep a short TTL and re-mint on demand.
 _COOKIE_TTL_SECONDS = 45 * 60
 _COOLDOWN_SECONDS = 30 * 60
+_RETRY_DELAY_SECONDS = 1.0
 _COOKIE_CACHE: dict | None = None
 _COOLDOWN_UNTIL = 0.0
 
@@ -69,22 +70,41 @@ async def _visitor_cookies() -> dict[str, str] | None:
         return cached
     if now < _COOLDOWN_UNTIL:
         return cached if cached and cached.get("SUB") else None
-    try:
-        resp = await asyncio.to_thread(
-            httpx.get,
-            _GENVISITOR_URL,
-            params={"cb": "visitor_callback", "from": "weibo.cn"},
-            headers={"User-Agent": _UA},
-            timeout=20,
-        )
-        if resp.status_code in (418, 429):
-            _COOLDOWN_UNTIL = now + _COOLDOWN_SECONDS
-            log.warning("weibo: genvisitor2 HTTP %s; cooling down", resp.status_code)
+    resp = None
+    for attempt in range(2):
+        try:
+            resp = await asyncio.to_thread(
+                httpx.get,
+                _GENVISITOR_URL,
+                params={"cb": "visitor_callback", "from": "weibo.cn"},
+                headers={"User-Agent": _UA},
+                timeout=20,
+            )
+            break
+        except (
+            httpx.ConnectError,
+            httpx.ReadError,
+            httpx.RemoteProtocolError,
+            httpx.TimeoutException,
+        ) as exc:
+            # The container's egress proxy occasionally resets the TLS
+            # connection (SSL: UNEXPECTED_EOF_WHILE_READING). One gentle retry
+            # is cheaper than a false "visitor flow failed" result.
+            if attempt == 0:
+                await asyncio.sleep(_RETRY_DELAY_SECONDS)
+                continue
+            log.warning("weibo: genvisitor2 request failed after retry: %s", exc)
             return cached if cached and cached.get("SUB") else None
-        data = resp.text
-    except Exception:  # noqa: BLE001
-        log.warning("weibo: genvisitor2 request failed", exc_info=True)
+        except Exception:  # noqa: BLE001
+            log.warning("weibo: genvisitor2 request failed", exc_info=True)
+            return cached if cached and cached.get("SUB") else None
+    if resp is None:
         return cached if cached and cached.get("SUB") else None
+    if resp.status_code in (418, 429):
+        _COOLDOWN_UNTIL = now + _COOLDOWN_SECONDS
+        log.warning("weibo: genvisitor2 HTTP %s; cooling down", resp.status_code)
+        return cached if cached and cached.get("SUB") else None
+    data = resp.text
     match = re.search(r"\((\{.*\})\)", data if isinstance(data, str) else json.dumps(data))
     if not match:
         return None

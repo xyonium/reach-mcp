@@ -1087,3 +1087,34 @@ async def test_xueqiu_auth_failure_still_falls_back(monkeypatch):
     set_client(AsyncMock())
     rows = await get_source("xueqiu").fetch("茅台", 30, 10)
     assert rows == [fallback]
+
+
+@pytest.mark.asyncio
+async def test_weibo_retries_once_on_transient_connect_error(monkeypatch):
+    import reach_mcp.sources.weibo as wb
+
+    calls = {"n": 0}
+
+    class Resp:
+        status_code = 200
+        text = 'visitor_callback({"retcode":20000000,"data":{"sub":"s","subp":"p"}})'
+
+    def fake_get(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise wb.httpx.ConnectError("ssl eof")
+        return Resp()
+
+    class Clock:
+        def monotonic(self):
+            return 100.0
+
+    monkeypatch.setattr(wb.httpx, "get", fake_get)
+    monkeypatch.setattr(wb, "_COOKIE_CACHE", None)
+    monkeypatch.setattr(wb, "_COOLDOWN_UNTIL", 0.0)
+    monkeypatch.setattr(wb, "_RETRY_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(wb, "time", Clock())
+
+    cookies = await wb._visitor_cookies()
+    assert cookies and cookies["SUB"] == "s"
+    assert calls["n"] == 2

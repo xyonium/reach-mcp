@@ -38,7 +38,7 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 
 ## 首次生产 doctor（2026-12-04 12:32 +08）
 
-- `weibo ok`（genvisitor2 200）。
+- `weibo ok`（genvisitor2 200）；但容器代理偶发 `SSL: UNEXPECTED_EOF_WHILE_READING`，0.8.2 加了一次 1s 重试（仅网络类错误，不重试 4xx）。
 - `xueqiu expired 400016`（预期；待人工重登）。
 - `youtube expired 2026-11-13`（cookies.txt 的过期列已经过期；需重导或换住宅代理）。
 - `xiaohongshu error: cannot parse check_login_status` → 0.8.1 修复：companion v2 返回的是纯文本 `✅ 已登录`，不是 JSON。
