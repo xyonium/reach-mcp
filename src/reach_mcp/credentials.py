@@ -366,9 +366,12 @@ def persist(values: dict[str, str], path: Path | None = None) -> bool:
 
 def _chown_like_config(target: Path) -> None:
     """Best-effort: match config.json's owner so the host user can back it up."""
+    ref = target.parent / "config.json"
     try:
-        ref = target.parent / "config.json"
         st = ref.stat()
+    except OSError:
+        return
+    try:
         os.chown(target, st.st_uid, st.st_gid)
     except OSError:
         log.warning("credentials: could not chown %s (host backup may need root)", target)
