@@ -20,6 +20,21 @@ import urllib.request
 
 from reach_mcp.sources.base import Row, Source, register_source, snip
 
+
+class XueqiuError(Exception):
+    """Upstream failure that is not a plain empty result."""
+
+
+class XueqiuAuthError(XueqiuError):
+    """400016: the stored login cookie is missing/expired."""
+
+    code = "400016"
+
+
+class XueqiuBlockedError(XueqiuError):
+    """403/418/429: WAF or rate limit; do not retry immediately."""
+
+
 _UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
