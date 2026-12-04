@@ -269,6 +269,8 @@ npx @modelcontextprotocol/inspector
 
 小宇宙(xiaoyuzhou)播客搜索 + 转写。
 
+> ⚠️ **创作者后台 token ≠ App token**：`podcaster.xiaoyuzhoufm.com` 是创作者后台，扫码登录拿到的是 creator 会话 token（对 `podcaster-api` 有效，实测 `/v1/profile/get` 200）；但 reach 的 xiaoyuzhou 源走 App API，实测 `api.xiaoyuzhoufm.com/v1/search/create` 返回 `400 无效参数`，**用不了**。reach 需要的是 App token；拿不到就跳过这个源（它是 opt-in，不影响默认搜索）。
+
 **2026-10 起旧短信直连接口已暂停**：`podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code` 现在返回 404；官方登录改成 web/app + 人机验证。不要再按旧 curl 发码。
 
 **获取 token（官方登录 + DevTools）：**

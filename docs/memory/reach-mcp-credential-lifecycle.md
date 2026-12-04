@@ -89,6 +89,13 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 正确路径：浏览器登录 `podcaster.xiaoyuzhoufm.com`（或 App）→ 完成短信 + 人机验证 → DevTools 从登录响应头取 `x-jike-access-token` / `x-jike-refresh-token` → `credential set` 两条。
 - 不要为了拿 token 去绕过 CAPTCHA；也不要再对旧 send-code 端点重试。
 
+## 创作者后台 token ≠ App token（2026-12-04）
+
+- 用户从 `podcaster.xiaoyuzhoufm.com` 扫码登录，拿到 cookie 里的 `x-jike-access-token`（667 字符）/ `x-jike-refresh-token`（435 字符）。
+- 该 token 对 creator API 有效：`podcaster-api.xiaoyuzhoufm.com/v1/profile/get` → 200。
+- 对 reach 用的 App API 无效：`api.xiaoyuzhoufm.com/v1/search/create` → **400 `无效参数`**；带 `Cookie` + `x-jike-allow-app-token-in-cookie` + `x-jike-device-id` 也一样。
+- 结论：creator 会话 token 不能用于 reach 的 xiaoyuzhou 源；**未写入 overlay**。要是真需要播客源，只能走 App token（App 抓包/模拟器，成本高），否则跳过；它是 opt-in，不影响默认搜索。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
