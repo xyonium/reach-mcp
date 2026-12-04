@@ -903,3 +903,95 @@ async def test_toutiao_search_empty_page_returns_empty():
     set_client(c)
     rows = await get_source("toutiao").fetch("anything", 30, 10)
     assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_weibo_empty_results_no_notice(monkeypatch):
+    """ok:1 + 0 rows is a legitimate empty result, not a visitor-cookie failure."""
+    monkeypatch.setattr(
+        "reach_mcp.sources.weibo._visitor_cookies",
+        AsyncMock(return_value={"SUB": "x", "SUBP": "y"}),
+    )
+    c = AsyncMock()
+    c.get_json = AsyncMock(return_value={"ok": 1, "data": {"cards": []}})
+    set_client(c)
+    src = get_source("weibo")
+    rows = await src.fetch("no-such-topic", 30, 10)
+    assert rows == []
+    assert src.last_notice is None
+
+
+@pytest.mark.asyncio
+async def test_weibo_rejected_twice_returns_notice_not_raise(monkeypatch):
+    async def reject(*args, **kwargs):
+        raise RuntimeError("ok=-100")
+
+    monkeypatch.setattr("reach_mcp.sources.weibo._search_once", reject)
+    monkeypatch.setattr("reach_mcp.sources.weibo._reset_cookie_cache", lambda: None)
+    set_client(AsyncMock())
+    src = get_source("weibo")
+    rows = await src.fetch("ai", 30, 10)
+    assert rows == []
+    assert src.last_notice and "rejected twice" in src.last_notice
+
+
+@pytest.mark.asyncio
+async def test_weibo_ttl_expiry_remints(monkeypatch):
+    import reach_mcp.sources.weibo as wb
+
+    calls = {"n": 0}
+
+    class Resp:
+        status_code = 200
+        text = 'visitor_callback({"retcode":20000000,"data":{"sub":"s","subp":"p"}})'
+
+    def fake_get(*args, **kwargs):
+        calls["n"] += 1
+        return Resp()
+
+    monkeypatch.setattr(wb.httpx, "get", fake_get)
+    monkeypatch.setattr(wb, "_COOKIE_CACHE", None)
+    monkeypatch.setattr(wb, "_COOLDOWN_UNTIL", 0.0)
+    class Clock:
+        values = iter([0.0, 0.0, wb._COOKIE_TTL_SECONDS + 1, wb._COOKIE_TTL_SECONDS + 1])
+
+        def monotonic(self):
+            return next(self.values)
+
+    monkeypatch.setattr(wb, "time", Clock())
+
+    assert (await wb._visitor_cookies())["SUB"] == "s"
+    assert (await wb._visitor_cookies())["SUB"] == "s"
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_weibo_418_sets_cooldown(monkeypatch):
+    import reach_mcp.sources.weibo as wb
+
+    calls = {"n": 0}
+
+    class Resp:
+        status_code = 418
+        text = ""
+
+    def fake_get(*args, **kwargs):
+        calls["n"] += 1
+        return Resp()
+
+    monkeypatch.setattr(wb.httpx, "get", fake_get)
+    monkeypatch.setattr(wb, "_COOKIE_CACHE", None)
+    monkeypatch.setattr(wb, "_COOLDOWN_UNTIL", 0.0)
+    class Clock:
+        now = 100.0
+
+        def monotonic(self):
+            return self.now
+
+    clock = Clock()
+    monkeypatch.setattr(wb, "time", clock)
+
+    assert await wb._visitor_cookies() is None
+    clock.now = 101.0
+    assert await wb._visitor_cookies() is None
+    assert calls["n"] == 1
