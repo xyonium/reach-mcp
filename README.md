@@ -50,7 +50,7 @@
 | | `zhihu` | search via `ZHIHU_COOKIE`; hot-list via mobile API | `ZHIHU_COOKIE` (optional — unlocks real search) |
 | | `douban` | mobile rexxar API (movies/TV/books/music + ratings) | none |
 | | `toutiao` | hot-board JSON API + search SSR scrape | none |
-| | `linuxdo` | playwright + login cookie (Cloudflare-gated Discourse) | `LINUXDO_COOKIE` (login) + playwright/chromium |
+| | `linuxdo` | Firefox + gacc SOCKS relay + login cookie (Cloudflare-gated Discourse) | `LINUXDO_COOKIE` + `LINUXDO_PROXY_*` + playwright/firefox |
 | **Login-gated** *(off by default)* | `x` | cookies | `AUTH_TOKEN`/`CT0` |
 | | `truthsocial` | Mastodon API | `TRUTHSOCIAL_TOKEN` |
 | | `linkedin` | Apify (public posts) + Searxng fallback + ScrapeCreators (optional) | `APIFY_API_TOKEN` ($5/mo); `SEARXNG_URL` for fallback; `SCRAPECREATORS_API_KEY` optional |

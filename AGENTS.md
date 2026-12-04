@@ -87,7 +87,7 @@ python -m build                            # wheel（发布前验证 vendor/pack
 - 容器出口是数据中心 IP：YouTube 字幕只有 storyboard（永远拿不到可播放格式）；digg API 429；LinkedIn 的 Jina 泛搜常 0。
 - 小红书依赖 `xiaohongshu-mcp` companion 已登录；cookie 会过期。
 - 知乎搜索依赖 `ZHIHU_COOKIE`；被 WAF 拉黑后连热榜都会 401，搜索应停止而不是降级。
-- linux.do 需要 playwright + seeded `LINUXDO_COOKIE`；纯 curl 带 cookie 也 403。
+- linux.do 需要 Playwright Firefox + gacc `socks-relay.py` + seeded `LINUXDO_COOKIE`；纯 curl 带 cookie 也 403。`LINUXDO_PROXY_*` 固定上游 18886，UA 必须与 cookie 的 Firefox 版本一致。
 - 详细逐源状态见 `docs/memory/reach-mcp-source-implementation-status.md`。
 
 ## 记忆

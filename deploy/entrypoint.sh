@@ -146,6 +146,21 @@ else
   echo "[mcpo] chromium already present ($PLAYWRIGHT_BROWSERS_PATH), skip"
 fi
 
+# ========== 7c. Firefox for linux.do (Cloudflare + cf_clearance) ==========
+FX_MARKER="/config/ms-playwright/.firefox-ok"
+if [ ! -f "$FX_MARKER" ]; then
+  if [ -x /config/reach-venv/bin/python ]; then
+    echo "[mcpo] installing firefox for linux.do ..."
+    /config/reach-venv/bin/python -m playwright install firefox \
+      && /config/reach-venv/bin/python -m playwright install-deps firefox \
+      && touch "$FX_MARKER" \
+      && echo "[mcpo] firefox installed" \
+      || echo "[mcpo] firefox install FAILED — linux.do unavailable (non-fatal)"
+  fi
+else
+  echo "[mcpo] firefox already present, skip"
+fi
+
 # ========== 8. uv constraints (pin mcp SDK <2 for mcpo + its child servers) ==========
 # mcpo 0.0.20 (and many uvx-launched MCP servers like mcp-server-fetch) import
 # 1.x mcp SDK symbols that mcp 2.0 renamed, so uv resolving mcp 2.x crashes them

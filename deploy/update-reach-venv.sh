@@ -102,6 +102,18 @@ if ! PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/config/ms-playwright
   exit 1
 fi
 
+echo "[reach-update] ensuring matching firefox ..."
+if ! PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/config/ms-playwright}" \
+     PLAYWRIGHT_NODEJS_PATH="${PLAYWRIGHT_NODEJS_PATH:-/usr/bin/node}" \
+     "$NEXT/bin/python" -m playwright install firefox; then
+  echo "[reach-update] firefox install failed; linux.do may be unavailable"
+fi
+if ! (/sbin/ldconfig -p 2>/dev/null || ldconfig -p 2>/dev/null) | grep -q 'libgtk-3.so.0'; then
+  echo "[reach-update] installing firefox system deps ..."
+  "$NEXT/bin/python" -m playwright install-deps firefox \
+    || echo "[reach-update] firefox deps install failed"
+fi
+
 if [ -L "$CURRENT" ]; then
   readlink "$CURRENT" > "$BASE/reach-venv.prev"
 fi

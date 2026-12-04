@@ -2,7 +2,7 @@
 
 linux.do sits behind Cloudflare that 403s plain HTTP AND cookie-carrying curl
 from datacenter IPs (verified 2026-08-28); the only path that passes is a
-headless chromium with the LINUXDO_COOKIE pairs seeded into the browser
+headless Firefox with the LINUXDO_COOKIE pairs seeded into the browser
 context, then same-origin navigation to the Discourse JSON endpoints
 (latest.json / top.json / search.json). Live-verified: 30 latest topics,
 50 search hits.
@@ -175,3 +175,31 @@ async def test_linuxdo_source_search_and_trending(monkeypatch):
 
     hot = await src.fetch_trending(10)
     assert len(hot) == 1 and hot[0].title == "hot"
+
+
+def test_linuxdo_user_agent_env(monkeypatch):
+    monkeypatch.setenv("LINUXDO_USER_AGENT", "custom-ua")
+    assert lp._user_agent() == "custom-ua"
+
+
+@pytest.mark.asyncio
+async def test_linuxdo_relay_skipped_without_upstream(monkeypatch):
+    monkeypatch.delenv("LINUXDO_PROXY_UPSTREAM", raising=False)
+    assert await lp._ensure_relay() is None
+
+
+@pytest.mark.asyncio
+async def test_launch_browser_uses_firefox_and_proxy():
+    captured = {}
+
+    class FakeFirefox:
+        async def launch(self, **kwargs):
+            captured.update(kwargs)
+            return object()
+
+    class FakePW:
+        firefox = FakeFirefox()
+
+    await lp._launch_browser(FakePW(), "socks5://127.0.0.1:12080")
+    assert captured["headless"] is True
+    assert captured["proxy"]["server"] == "socks5://127.0.0.1:12080"

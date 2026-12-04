@@ -327,7 +327,18 @@ npx @modelcontextprotocol/inspector
 
 ### 13. linux.do(`LINUXDO_COOKIE`)—— Cloudflare + Discourse
 
-linux.do 前面有 Cloudflare；容器里纯 HTTP 带 cookie 也会 403，reach 用 playwright 种 cookie 后访问 `search.json` / `top.json`。
+linux.do 前面有 Cloudflare；容器里纯 HTTP 带 cookie 也会 403。reach 现在用 **Playwright Firefox + gacc `socks-relay.py`**：Firefox 种 cookie，经本地无认证 SOCKS5 中转到 `LINUXDO_PROXY_UPSTREAM`（带认证的上游），访问 `search.json` / `top.json`。
+
+当前生产配置（`config.json` 的 reach env，600）：
+
+```text
+LINUXDO_PROXY_UPSTREAM=192.168.254.253:18886
+LINUXDO_PROXY_USER=scprx
+LINUXDO_PROXY_PASS=***
+LINUXDO_USER_AGENT=Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0
+```
+
+`LINUXDO_PROXY_*` 只影响 linux.do；1090 random 代理不动，也不需要改路由器。上游 18886 的出口必须和 cookie 的 IP 一致（当前 129.146.247.77），UA 必须和导出 cookie 的 Firefox 版本一致。
 
 1. 浏览器登录 [linux.do](https://linux.do)，正常过 CF 盾。
 2. DevTools(F12) → Application → Cookies → `linux.do`，导出**所有** cookie 为 `name=value; name2=value; ...`（至少含 `_forum_session`、`cf_clearance`）。
@@ -339,7 +350,7 @@ linux.do 前面有 Cloudflare；容器里纯 HTTP 带 cookie 也会 403，reach 
 
 4. 验证：`doctor` 不探测它（人工层）；跑一次真实 search，NOTICE 说 "cookie may be stale or Cloudflare" 就是失效。
 
-> ⚠️ `cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时，刚导出的 cookie 也可能立刻 403。这是基础设施限制，不是换个 cookie 就能稳定。要稳定就得上同出口的浏览器/住宅代理。
+> ⚠️ `cf_clearance` 约 30 分钟且绑 **IP + UA**。reach 侧现在通过 gacc relay 固定到 129.146.247.77，并用 Firefox 161 UA；换浏览器版本（或换出口）后 cookie 会立刻失效，需要重新导出。
 
 ### 14. 知乎(`ZHIHU_COOKIE`)—— 可选，解锁真实搜索
 
