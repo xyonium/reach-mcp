@@ -1,0 +1,51 @@
+# reach-mcp 凭据生命周期（2026-12）
+
+设计：`docs/superpowers/specs/2026-12-03-credential-lifecycle-design.md`
+计划：`docs/superpowers/plans/2026-12-03-credential-lifecycle.md`
+
+## 现场结论（2026-12-03/04）
+
+- **微博**：`genvisitor2` 实测 200，完整搜索 `ok:1`、1000+ 条。OWUI 里的“genvisitor2 失效”是 reach 在空结果时误挂 NOTICE + summary 截断 60 字导致的；日志里只有 12-02 04:43 一次瞬时失败。已改成空结果不报、真 mint 失败才报。
+- **雪球**：`/stock/search.json` 返回 `400016`（请刷新页面或重新登录），`xq_a_token` 确实失效；公开 suggest 仍可用但只出股票代码。雪球没有可用的 refresh 端点，只能重登。
+- **知乎**：`search_v3` 200、67KB，cookie 当前有效；**故意不做每日探测**——带死 cookie 打 `search_v3` 会 WAF 反噬，连热榜一起 401。
+- **小宇宙**：2026-12-04 spike 用真实 refresh token 调 `app_auth_tokens.refresh`，返回 **401 openresty**，没有轮换出新 token。说明现有 refresh token 已经是死的（不是“能刷新但没持久化”）；需要按 CREDENTIALS.md 第 11 条短信重登。P2 的轮换持久化代码按计划跳过。
+- **X / linux.do / Truth / YouTube / XHS**：不主动探测（太重、403 不可区分或绑 IP/UA），状态 `unknown`；真实失败靠 source NOTICE。
+
+## 实现
+
+- `src/reach_mcp/credentials.py`：`CredentialSpec` / `REGISTRY`、overlay 加载与应用、5s mtime watcher、status 读写、`credential_fingerprint`、`persist`/`drop_overlay_key`。
+- `src/reach_mcp/credential_probes.py`：`ProbeResult` + weibo/xueqiu/youtube/xiaohongshu/xiaoyuzhou 只读探测。
+- `src/reach_mcp/doctor.py`：`doctor` CLI；`--mcpo-config/--mcpo-server/--only/--force/--no-probe/--quiet`；exit 2 = 有 expired/blocked。
+- `src/reach_mcp/credential_cli.py`：`credential set/list/remove`；set 从 stdin 读，写 overlay 0600，成功后 status 置 unknown。
+- `__main__.py`：启动时 `install_overlay(watch=True)`；`doctor` / `credential` 子命令分发。
+- `tools.py`：`list_sources` 增加 `auth` 字段；`_LIST_DESC` 同步。
+- `weibo.py`：45 min TTL、418/429 冷却 30 min、空结果不再误报、两次拒绝返回 NOTICE 不 raise。
+- `xueqiu.py`：`XueqiuAuthError(400016)` / `XueqiuBlockedError(403/418/429)` / `XueqiuError`；fetch 按错误类型写 NOTICE，仍回退 suggest。
+- overlay 路径 `/config/credentials.json`，status `/config/credential-status.json`，均 0600；`config.json` 里的旧值保留为 fallback，overlay 优先。
+- `YTDLP_COOKIES`（路径）和 `XHS_MCP_URL`（URL）不是 overlay 密钥，不能用 `credential set`。
+
+## 运维
+
+```bash
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < cookie.txt
+docker exec mcpo /config/reach-venv/bin/reach-mcp credential list
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json
+```
+
+- host cron：`40 4 * * *` 跑 `/home/eli/scripts/reach-credential-check.sh`（bash，`sleep $((RANDOM % 1800))`，flock），日志 `/home/eli/logs/reach-credentials.log`。
+- 状态：`ok|expired|blocked|missing|unknown`；`expired/blocked` 后 7 天不重复探测同一值；换值（fingerprint 变）立刻重测；status 超过 10 天显示 unknown。
+- 纪律：每天每凭据最多 1 次探测、串行、不重试 4xx；不自动登录、不过验证码、不换 UA/IP/指纹。
+
+## 小宇宙 spike 记录
+
+- 先拿无效 token 打端点：`status=401 body=<html>401 Authorization Required</html>`，确认端点是活的、路径没写错。
+- 真实 token：同样 401，stdout 0 字节；没有轮换。config.json 未改，运行中的 mcpo 未重启。
+- 结论：当前 refresh token 已失效，需短信重登；重登后先观察一次 refresh，不要把“presence=ok”当健康。
+- 重登流程见 `docs/CREDENTIALS.md` 第 11 条；拿到 `x-jike-access-token` / `x-jike-refresh-token` 后分别 `credential set`。
+- 待办：重登后如果确认 refresh 可用，再补“轮换后持久化 refresh token”的 P2 代码（当前 source 只把新 access token 写内存）。
+
+## 回滚
+
+- 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
+- 非轮换 group：删除 overlay 会回退到 config.json 的旧值。
+- 小宇宙：refresh token 已死，回滚到旧版本也需要重登；不要把旧 config 当可用备份。

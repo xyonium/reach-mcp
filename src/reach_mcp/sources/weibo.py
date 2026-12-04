@@ -41,9 +41,12 @@ _HEADERS = {
     "Accept": "application/json, text/plain, */*",
 }
 
-# Module-level visitor-cookie cache: {SUB, SUBP, fetched_at}. Visitor sessions
-# live for days; refetch only on ok:-100 (auth failure) or when absent.
+# Module-level visitor-cookie cache: {SUB, SUBP, fetched_at}. The 2026 visitor
+# flow is hours-level, not days-level: keep a short TTL and re-mint on demand.
+_COOKIE_TTL_SECONDS = 45 * 60
+_COOLDOWN_SECONDS = 30 * 60
 _COOKIE_CACHE: dict | None = None
+_COOLDOWN_UNTIL = 0.0
 
 
 def _reset_cookie_cache() -> None:
@@ -59,9 +62,13 @@ async def _visitor_cookies() -> dict[str, str] | None:
     Returns None when the visitor flow fails so fetch() can report
     no_results instead of erroring.
     """
-    global _COOKIE_CACHE
-    if _COOKIE_CACHE and _COOKIE_CACHE.get("SUB"):
-        return _COOKIE_CACHE
+    global _COOKIE_CACHE, _COOLDOWN_UNTIL
+    now = time.monotonic()
+    cached = _COOKIE_CACHE
+    if cached and cached.get("SUB") and now - cached.get("fetched_at", 0) < _COOKIE_TTL_SECONDS:
+        return cached
+    if now < _COOLDOWN_UNTIL:
+        return cached if cached and cached.get("SUB") else None
     try:
         resp = await asyncio.to_thread(
             httpx.get,
@@ -70,10 +77,14 @@ async def _visitor_cookies() -> dict[str, str] | None:
             headers={"User-Agent": _UA},
             timeout=20,
         )
+        if resp.status_code in (418, 429):
+            _COOLDOWN_UNTIL = now + _COOLDOWN_SECONDS
+            log.warning("weibo: genvisitor2 HTTP %s; cooling down", resp.status_code)
+            return cached if cached and cached.get("SUB") else None
         data = resp.text
     except Exception:  # noqa: BLE001
         log.warning("weibo: genvisitor2 request failed", exc_info=True)
-        return None
+        return cached if cached and cached.get("SUB") else None
     match = re.search(r"\((\{.*\})\)", data if isinstance(data, str) else json.dumps(data))
     if not match:
         return None
@@ -145,10 +156,10 @@ def _rows_from_cards(data: dict, limit: int) -> list[Row]:
     return rows
 
 
-async def _search_once(client: PoliteClient, query: str, limit: int) -> list[Row]:
+async def _search_once(client: PoliteClient, query: str, limit: int) -> list[Row] | None:
     cookies = await _visitor_cookies()
     if not cookies:
-        return []
+        return None
     cookie_header = f"SUB={cookies['SUB']}; SUBP={cookies['SUBP']}"
     # NOTE: page_type MUST be a separate query param — putting it inside the
     # containerid string makes the API return hot-search cards (0 mblogs).
@@ -230,11 +241,13 @@ class Weibo(Source):
                 # Both attempts failed even with fresh visitor cookies — that's
                 # an upstream/anti-bot shift, not a query problem.
                 self.last_notice = f"weibo visitor session rejected twice ({e})"
-                raise
-        if not rows and not self.last_notice:
-            # genvisitor2 dead => _visitor_cookies() returned None => empty rows
+                return []
+        if rows is None:
             self.last_notice = (
-                "weibo returned 0 rows — visitor cookie flow may be failing "
-                "(genvisitor2 unreachable or blocked); check network egress"
+                "weibo visitor cookie unavailable — genvisitor2 failed or blocked "
+                "(no login cookie is involved)"
             )
+            return []
+        # ok:1 with zero rows is a legitimate empty result; never label it a
+        # genvisitor2 failure (that false alarm is what OWUI was showing).
         return rows

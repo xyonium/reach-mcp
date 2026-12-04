@@ -101,7 +101,7 @@ often return `[]` — the backend isn't broken, the query is too specific.
 
 ### `list_sources`
 
-> Inventory of all registered sources. Call before search when unsure what's active. Returns `[{name, description, needs_auth, available, required_env, default_days, default_limit}]`: available=false = gated (credential in required_env not set). No arguments.
+> Inventory of all registered sources. Call before search when unsure what's active. Returns `[{name, description, needs_auth, available, required_env, default_days, default_limit, auth}]`: available=false = gated (credential in required_env not set); `auth` is the last probe (`state` ok/expired/blocked/missing/unknown, `checked_at`, `detail`) or null for keyless sources. No arguments.
 
 ### `synthesize`
 
@@ -270,7 +270,35 @@ REACH_MCP_SOURCE_TIMEOUT="60"                # per-source timeout in seconds (de
 REACH_MCP_REQUEST_TIMEOUT="15"               # per-request timeout in seconds (default: 15)
 REACH_MCP_MIN_HOST_DELAY="0.5"               # minimum delay between requests to same host (default: 0.5)
 REACH_MCP_MAX_RETRIES="3"                    # max retries on transient errors (default: 3)
+
+# ===== Credential lifecycle (hot reload, no mcpo restart) =====
+REACH_MCP_CREDENTIALS_FILE="/config/credentials.json"   # overlay of session secrets (0600)
+REACH_MCP_CREDENTIAL_STATUS="/config/credential-status.json"  # probe results (doctor writes)
+REACH_MCP_CREDENTIALS_WATCH="1"              # 0 disables the 5s mtime watcher (tests)
 ```
+
+### Credential lifecycle (hot reload)
+
+Session cookies/tokens live in `/config/credentials.json` (0600), not only in
+`config.json`. reach applies the overlay to its process env and watches it, so
+a rotated cookie takes effect within ~5s — no `docker restart mcpo`.
+
+```bash
+# write one secret (stdin, never argv)
+docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XUEQIU_COOKIE < cookie.txt
+
+# list groups / last probe state
+docker exec mcpo /config/reach-venv/bin/reach-mcp credential list
+
+# one cheap probe per credential (daily host cron runs this)
+docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/config.json
+```
+
+`doctor` makes at most one request per credential, no retries, and will not
+probe Zhihu (a rejected cookie poisons its WAF). Expired/blocked values are
+not re-probed for 7 days unless the value changes. There is intentionally
+**no auto-login**: QR/SMS/CAPTCHA remains a human step. Full tiering and
+per-site renewal steps: [docs/CREDENTIALS.md](docs/CREDENTIALS.md#生命周期与续期2026-12-新增).
 
 ### Credential guide
 
@@ -389,7 +417,7 @@ Notes: open the App *before* scanning (the QR expires quickly); don't log the sa
 
 #### Weibo / 微博 (no credentials)
 
-Free, zero-config. Two-step pure-HTTP flow against the mobile realm (curl-verified 2026-08): `visitor.passport.weibo.cn/visitor/genvisitor2` mints SUB/SUBP visitor cookies in one call, then `m.weibo.cn/api/container/getIndex` returns real search results (text/author/interactions). Cookies are cached module-level and auto-regenerated on auth failure (`ok:-100`). The desktop site (s.weibo.com) needs JS fingerprinting and is NOT used.
+Free, zero-config. Two-step pure-HTTP flow against the mobile realm (curl-verified 2026-08): `visitor.passport.weibo.cn/visitor/genvisitor2` mints SUB/SUBP visitor cookies in one call, then `m.weibo.cn/api/container/getIndex` returns real search results (text/author/interactions). Cookies are cached module-level (45 min TTL), re-minted on auth failure (`ok:-100`), and cooled down for 30 min on HTTP 418/429. An `ok:1` response with zero rows is a normal empty result — it is **not** reported as a genvisitor2 failure. The desktop site (s.weibo.com) needs JS fingerprinting and is NOT used.
 
 #### Zhihu / 知乎 (`ZHIHU_COOKIE` optional)
 

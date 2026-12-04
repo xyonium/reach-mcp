@@ -11,6 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from reach_mcp.config import Settings
 from reach_mcp.content import fetch_content
+from reach_mcp.credentials import REGISTRY, auth_for
 from reach_mcp.http import PoliteClient
 from reach_mcp.pipeline import (
     Category,
@@ -95,8 +96,11 @@ _SEARCH_DESC = (
 _LIST_DESC = (
     "Inventory of all registered sources. Call before search when unsure "
     "what's active. Returns [{name, description, needs_auth, available, "
-    "required_env, default_days, default_limit}]: available=false = gated "
-    "(credential in required_env not set). No arguments."
+    "required_env, default_days, default_limit, auth}]: available=false = gated "
+    "(credential in required_env not set); auth is the last credential probe "
+    "(state ok/expired/blocked/missing/unknown, checked_at, detail) — expired "
+    "means re-login is required, unknown means not probed (manual tier). "
+    "auth=null for keyless sources. No arguments."
 )
 
 _SYNTH_DESC = (
@@ -186,6 +190,9 @@ def _source_report_to_dict(r: SourceReport) -> dict:
     return d
 
 
+_SOURCE_TO_GROUP = {source: spec.group for spec in REGISTRY.values() for source in spec.sources}
+
+
 def build_mcp(settings: Settings) -> FastMCP:
     import_all_sources()
     mcp = FastMCP(
@@ -210,6 +217,7 @@ def build_mcp(settings: Settings) -> FastMCP:
     async def list_sources() -> list[dict]:
         out = []
         for s in SOURCES.values():
+            group = _SOURCE_TO_GROUP.get(s.name)
             out.append(
                 {
                     "name": s.name,
@@ -219,6 +227,7 @@ def build_mcp(settings: Settings) -> FastMCP:
                     "required_env": list(s.required_env),
                     "default_days": s.default_days,
                     "default_limit": s.default_limit,
+                    "auth": auth_for(group) if group else None,
                 }
             )
         return out

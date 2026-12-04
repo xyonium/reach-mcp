@@ -15,10 +15,26 @@ import http.cookiejar
 import json
 import os
 import shutil
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from reach_mcp.sources.base import Row, Source, register_source, snip
+
+
+class XueqiuError(Exception):
+    """Upstream failure that is not a plain empty result."""
+
+
+class XueqiuAuthError(XueqiuError):
+    """400016: the stored login cookie is missing/expired."""
+
+    code = "400016"
+
+
+class XueqiuBlockedError(XueqiuError):
+    """403/418/429: WAF or rate limit; do not retry immediately."""
+
 
 _UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -75,14 +91,33 @@ def _get_json(url: str, timeout: int = 20):
 
 
 async def _search_stock(query: str, limit: int) -> list[Row]:
-    """Search stocks via xueqiu.com/stock/search.json (needs login cookie)."""
+    """Search stocks via xueqiu.com/stock/search.json (needs login cookie).
+
+    Raises XueqiuAuthError on 400016 (cookie dead), XueqiuBlockedError on
+    WAF/rate-limit HTTP codes, and XueqiuError on anything else. Never returns
+    an empty list to mean "auth failed" — that ambiguity is what made the
+    OWUI notice say "0 results" when the cookie had actually expired.
+    """
     if not _cookie_str():
         return []
+    url = f"{_API_BASE}/stock/search.json?code={urllib.parse.quote(query)}&size={limit}"
     try:
-        url = f"{_API_BASE}/stock/search.json?code={urllib.parse.quote(query)}&size={limit}"
         data = await asyncio.to_thread(_get_json, url)
-    except Exception:  # noqa: BLE001
-        return []
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            pass
+        if exc.code == 400 and "400016" in body:
+            raise XueqiuAuthError("400016") from exc
+        if exc.code in (403, 418, 429):
+            raise XueqiuBlockedError(f"HTTP {exc.code}") from exc
+        raise XueqiuError(f"HTTP {exc.code}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise XueqiuError(f"{type(exc).__name__}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise XueqiuError("unexpected response shape")
     rows: list[Row] = []
     for s in (data.get("stocks") or [])[:limit]:
         code = s.get("code") or s.get("symbol") or ""
@@ -187,13 +222,24 @@ class Xueqiu(Source):
         # With login cookie: use authenticated search. Otherwise fall back to the
         # public suggest API (may return [] for many queries).
         if _cookie_str():
-            rows = await _search_stock(query, limit)
-            if rows:
-                return rows
-            self.last_notice = (
-                "XUEQIU_COOKIE search returned 0 — fell back to public suggest "
-                "API; the cookie may be stale, refresh it for full search"
-            )
+            try:
+                rows = await _search_stock(query, limit)
+                if rows:
+                    return rows
+                # 200 + 0 rows: a legitimate empty result, not an auth failure.
+            except XueqiuAuthError:
+                self.last_notice = (
+                    "XUEQIU_COOKIE expired (400016) — re-login required; "
+                    "fell back to public suggest"
+                )
+            except XueqiuBlockedError as exc:
+                self.last_notice = (
+                    f"xueqiu blocked ({exc}) — backing off; fell back to public suggest"
+                )
+            except XueqiuError as exc:
+                self.last_notice = (
+                    f"xueqiu search failed ({exc}) — fell back to public suggest"
+                )
         else:
             self.last_notice = (
                 "XUEQIU_COOKIE not set — using public suggest API only "

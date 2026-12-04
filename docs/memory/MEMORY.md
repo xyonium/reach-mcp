@@ -12,6 +12,7 @@
 - [GitHub 源走 research-proxy](reach-mcp-github-proxy-backend.md) — `GITHUB_BASE_URL` 优先于 `GH_TOKEN`；`NO_PROXY` 要含 `firecrawl-research-proxy`
 - [OWUI / mcpo 的工具错误显示](owui-mcpo-tool-error-display.md) — UI 的 ✓/✗ 取决于 MCP tool 是否 raise，不是 `{ok:false}`
 - [key-rotator 网关端点](key-rotator-gateway-endpoints.md) — exa / firecrawl / tavily 的 `*_BASE_URL` + dummy-key 模式；rotator 要进 NO_PROXY
+- [凭据生命周期](reach-mcp-credential-lifecycle.md) — overlay 热更新、doctor、三层续期、雪球/微博/小宇宙现场结论；2026-12 新增
 
 ## 源 / 后端
 
