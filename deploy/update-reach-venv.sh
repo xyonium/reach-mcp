@@ -76,7 +76,19 @@ ARGS=(pip install --no-cache --refresh --python "$NEXT/bin/python")
 if [ -f "$BASE/uv-constraints.txt" ]; then
   ARGS+=(-c "$BASE/uv-constraints.txt")
 fi
-uv "${ARGS[@]}" "reach-mcp[tiktok]==$LATEST"
+installed=0
+for attempt in 1 2 3 4; do
+  if uv "${ARGS[@]}" "reach-mcp[tiktok]==$LATEST"; then
+    installed=1
+    break
+  fi
+  echo "[reach-update] install attempt $attempt failed; retrying in 20s" >&2
+  sleep 20
+done
+if [ "$installed" -ne 1 ]; then
+  echo "[reach-update] install failed after retries; keeping current venv" >&2
+  exit 1
+fi
 
 "$NEXT/bin/python" -c "import reach_mcp; assert reach_mcp.__version__ == '$LATEST'; print('reach', reach_mcp.__version__)"
 "$NEXT/bin/reach-mcp" --help >/dev/null

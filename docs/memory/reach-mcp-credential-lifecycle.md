@@ -119,6 +119,12 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 文件权限从 664 改为 600；docs §9.5 补充验证顺序和 `--force`。
 - `fetch_content` 单个视频返回 500 "no content" 是既有行为（无字幕/IP 限制），不是 cookie 过期。
 
+## 0.9.1 部署与 updater 重试（2026-12-04）
+
+- YouTube probe 改为 auth-cookie max expiry + `probe_always`；0.9.1 已发布并部署（`reach-venv-0.9.1-manual-20261204105526`），`doctor --only youtube` → `ok login expires 2027-12-31 (shortest cookie 2026-12-05)`；线上 `search(sources=["youtube"])` → `youtube:20`。
+- `/config/update-reach-venv.sh` 增加 4 次 × 20s 安装重试；之前每次新版本都会被 uv 的 stale index 卡住、需手工建 venv。host 脚本已同步，sha256 `f14b6f56…`。
+- YouTube 单视频 `fetch_content` 仍可能 500 "no content"（无字幕/数据中心 IP），不是 cookie 问题。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
