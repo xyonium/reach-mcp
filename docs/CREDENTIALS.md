@@ -269,27 +269,24 @@ npx @modelcontextprotocol/inspector
 
 小宇宙(xiaoyuzhou)播客搜索 + 转写。
 
-**获取 `XIAOYUZHOU_ACCESS_TOKEN`(普通用户即可,不是主播专属):**
+**2026-10 起旧短信直连接口已暂停**：`podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code` 现在返回 404；官方登录改成 web/app + 人机验证。不要再按旧 curl 发码。
 
-小宇宙搜索 API 需要登录 token(手机短信登录)。任何注册用户都能拿,流程(参照 [xiaoyuzhou-api](https://github.com/ylw1997/xiaoyuzhou-api) 的测试客户端):
+**获取 token（官方登录 + DevTools）：**
 
-```bash
-# 1. 发验证码到手机(需已注册小宇宙账号;未注册会报 "该手机号未注册小宇宙")
-curl -X POST https://podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code \
-  -H "Content-Type: application/json;charset=UTF-8" \
-  -d '{"areaCode":"+86","mobilePhoneNumber":"你的手机号"}'
+1. 浏览器打开 [podcaster.xiaoyuzhoufm.com](https://podcaster.xiaoyuzhoufm.com)（或小宇宙 App），用手机号 + 短信验证码登录，完成人机验证。
+2. DevTools(F12) → Network，过滤 `auth` / `login`；登录成功后找返回 `x-jike-access-token` / `x-jike-refresh-token` 的**响应头**，两个都复制。
+   - 也可以点任意站内 API 请求，从 Request Headers 里取 `x-jike-access-token`；refresh token 通常只在登录响应头里。
+   - 如果 web 端把 token 放 localStorage：Application → Local Storage → `podcaster.xiaoyuzhoufm.com`，找含 `token` 的键。
+3. 写入 overlay：
 
-# 2. 用验证码登录 → 响应头里返回 x-jike-access-token + x-jike-refresh-token
-curl -X POST https://podcaster-api.xiaoyuzhoufm.com/v1/auth/login-with-sms \
-  -H "Content-Type: application/json;charset=UTF-8" \
-  -d '{"areaCode":"+86","mobilePhoneNumber":"你的手机号","verifyCode":"收到的验证码"}'
-# 从响应头取 X-Jike-Access-Token / X-Jike-Refresh-Token → 分别 credential set
-```
+   ```bash
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_ACCESS_TOKEN < access.txt
+   docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_REFRESH_TOKEN < refresh.txt
+   ```
 
-```bash
-docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_ACCESS_TOKEN < access.txt
-docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set XIAOYUZHOU_REFRESH_TOKEN < refresh.txt
-```
+4. 验证：`doctor --only xiaoyuzhou` 只查存在性（不会主动 refresh）；真实 search 有结果即可。
+
+> 旧的 `send-code` / `login-with-sms` curl 流程仅作历史参考，2026-10 后不可用；不要尝试绕过人机验证。
 
 没有注册?打开小宇宙 App 用手机号注册一个即可(免费,普通听众账号就行)。
 

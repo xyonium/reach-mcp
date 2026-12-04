@@ -82,6 +82,13 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - **知乎**: 按设计不探测（死 cookie 会 WAF 反噬热榜）；12-03 实测 200 仍是最新证据。
 - 结论：要换的是 YouTube 文件、小宇宙 token；linux.do/Truth 是 CF/基础设施，X 不用换。
 
+## 小宇宙登录（2026-12-04 再次确认）
+
+- `podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code` 现在返回 **404**；2026-10-12 起官方登录改成 web/app + 人机验证，旧短信直连接口已停。
+- 手机号记录：dockerno1 `/home/eli/.bash_history` 里唯一一条小宇宙 send-code 是 `+852 59289315`（未写入仓库）。
+- 正确路径：浏览器登录 `podcaster.xiaoyuzhoufm.com`（或 App）→ 完成短信 + 人机验证 → DevTools 从登录响应头取 `x-jike-access-token` / `x-jike-refresh-token` → `credential set` 两条。
+- 不要为了拿 token 去绕过 CAPTCHA；也不要再对旧 send-code 端点重试。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
