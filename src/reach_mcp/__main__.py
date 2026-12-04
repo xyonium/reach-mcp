@@ -9,6 +9,7 @@ import sys
 import uvicorn
 
 from reach_mcp.config import get_settings
+from reach_mcp.credentials import install_overlay
 from reach_mcp.server import build_app
 
 
@@ -37,6 +38,8 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+
+    install_overlay(watch=True)
 
     settings = get_settings()
     transport = args.transport or settings.transport

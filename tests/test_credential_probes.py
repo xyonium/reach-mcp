@@ -175,7 +175,7 @@ async def test_probe_xiaohongshu_logged_out(monkeypatch):
 async def test_probe_xiaoyuzhou_tokens_present(monkeypatch):
     monkeypatch.setenv("XIAOYUZHOU_ACCESS_TOKEN", "a")
     monkeypatch.setenv("XIAOYUZHOU_REFRESH_TOKEN", "r")
-    assert (await probe_xiaoyuzhou()).state == "ok"
+    assert (await probe_xiaoyuzhou()).state == "unknown"
 
 
 @pytest.mark.asyncio

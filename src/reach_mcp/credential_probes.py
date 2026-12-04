@@ -164,7 +164,10 @@ async def probe_xiaoyuzhou() -> ProbeResult:
     access = os.environ.get("XIAOYUZHOU_ACCESS_TOKEN", "").strip()
     refresh = os.environ.get("XIAOYUZHOU_REFRESH_TOKEN", "").strip()
     if access and refresh:
-        return ProbeResult("ok", "tokens present (not probed; refresh is on-demand)")
+        # Presence is not validity: testing the refresh token would rotate it.
+        # 2026-12-04: the stored token was already 401, so "tokens present" must
+        # not be reported as ok.
+        return ProbeResult("unknown", "tokens present; refresh not probed")
     return ProbeResult("missing", "XIAOYUZHOU_ACCESS_TOKEN/REFRESH_TOKEN incomplete")
 
 
