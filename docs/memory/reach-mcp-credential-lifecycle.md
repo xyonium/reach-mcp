@@ -125,6 +125,13 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - `/config/update-reach-venv.sh` 增加 4 次 × 20s 安装重试；之前每次新版本都会被 uv 的 stale index 卡住、需手工建 venv。host 脚本已同步，sha256 `f14b6f56…`。
 - YouTube 单视频 `fetch_content` 仍可能 500 "no content"（无字幕/数据中心 IP），不是 cookie 问题。
 
+## 2026-12-04 19:04 手动复测（每源 1 次）
+
+- **知乎**：`zhihu:13`，status ok，cookie 有效；`doctor` 仍显示 unknown 是因为设计上不探测（WAF 反噬），不代表失效。无需换。
+- **linux.do**：0 条；NOTICE "cookie may be stale or Cloudflare blocked the render"；日志 `Expecting value: line 1 column 1` = CF challenge HTML。一次即停；换 cookie 也可能因 CF clearance/IP 绑定继续 403。
+- **Truth Social**：0 条；直接 `/api/v2/search` 返回 **403 `Just a moment...`**（Cloudflare）。token 未能证明失效，是出口被 CF 挡；需要美国住宅出口，换 token 不一定解决。
+- 结论：这三个里只有知乎健康；另两个是基础设施限制，不在代码层修。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
