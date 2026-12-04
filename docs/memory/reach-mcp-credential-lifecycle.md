@@ -53,6 +53,18 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 重登流程见 `docs/CREDENTIALS.md` 第 11 条；拿到 `x-jike-access-token` / `x-jike-refresh-token` 后分别 `credential set`。
 - 待办：重登后如果确认 refresh 可用，再补“轮换后持久化 refresh token”的 P2 代码（当前 source 只把新 access token 写内存）。
 
+## 部署记录（2026-12-04）
+
+- 发布：0.8.0（首版）→ 0.8.1（xhs 纯文本登录状态）→ 0.8.2（微博 genvisitor2 一次瞬时重试）。线上 `/config/reach-venv` 指向 0.8.2 manual venv；`reach_mcp.__version__` 与 dist 都是 0.8.2。
+- overlay：`/mnt/docker/mcpserver/credentials.json`，8 个 key，0600，owner eli。
+- cron：`40 4 * * * /home/eli/scripts/reach-credential-check.sh >> /home/eli/logs/reach-credentials.log 2>&1`；脚本 `sleep $((RANDOM % 1800))` + flock。
+- 线上验证：
+  - `POST /reach/list_sources`（mcpo OpenAPI）返回 `auth`；weibo ok、xhs ok、xueqiu expired、youtube expired、zhihu/xiaoyuzhou unknown。
+  - 真实 `search(sources=["weibo","xueqiu"])`：weibo:5；xueqiu NOTICE 是 “search failed (URLError/SSL...)”，不是假的 “0 results”；xueqiu 近期被 WAF 567/SSL EOF 打断，先别连续打。
+  - `credential set TRUTHSOCIAL_TOKEN` 写入/恢复成功，status 变 unknown，无需重启。
+- 坑：`uv` 的 index 缓存会让 `update-reach-venv.sh` 在 PyPI 已发版时仍报 “no version”；已给 repo/host 脚本加 `--no-cache`。本次 0.8.2 因 PyPI JSON 边缘缓存仍报 0.8.1 current，最终手工建 venv + 切 symlink；下次更新观察 `--no-cache` 是否足够。
+- 待人工：雪球重登、YouTube 重导 cookies（或住宅代理）、小宇宙短信重登。知乎当前 cookie 有效但按设计不探测。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。

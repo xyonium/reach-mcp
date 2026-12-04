@@ -373,4 +373,4 @@ reach-mcp credential remove NAME
 
 - P0/P1 已实现：overlay + watcher、`credential set/list/remove`、`doctor`、probes、`list_sources.auth`、微博/雪球 NOTICE 修正。
 - 小宇宙 spike **失败**：真实 `app_auth_tokens.refresh` 返回 401 openresty，现有 refresh token 已经是死的。按计划把 P2 轮换持久化代码跳过；小宇宙当前是人工层，需短信重登。
-- 部署：0.8.0 发布后创建 `/config/credentials.json`，`update-reach-venv.sh` + restart，安装 host cron。
+- 部署：0.8.0 → 0.8.2 已发布；`/config/credentials.json`（8 个 key，0600）已建；venv 切到 0.8.2 并重启 mcpo；host cron 04:40 已装。首次 doctor：weibo ok、xhs ok、雪球 expired(400016)、YouTube expired(2026-11-13)、小宇宙 unknown(需重登)。

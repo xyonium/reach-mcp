@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Status (2026-12-04):** Tasks 1–8 implemented; Task 9 spike failed (refresh token already 401) → persistence skipped; Task 10 docs/version done; Task 11 deployment pending.
+> **Status (2026-12-04):** Tasks 1–8 implemented; Task 9 spike failed (refresh token already 401) → persistence skipped; Task 10 docs/version done; Task 11 deployed 0.8.2 + cron (see memory note).
 
 **Goal:** 让 reach-mcp 的登录态 cookie/token 可以热更新、可体检、可分层续期，且不再用「空结果」误报 genvisitor2/cookie 失效。
 
