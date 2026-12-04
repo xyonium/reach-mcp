@@ -11,12 +11,14 @@ Design: docs/superpowers/specs/2026-12-03-credential-lifecycle-design.md
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import logging
 import os
 import tempfile
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -370,3 +372,103 @@ def _chown_like_config(target: Path) -> None:
         os.chown(target, st.st_uid, st.st_gid)
     except OSError:
         log.warning("credentials: could not chown %s (host backup may need root)", target)
+
+
+# --- status -----------------------------------------------------------------
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def read_status(path: Path | None = None) -> dict:
+    target = Path(path) if path is not None else status_path()
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        log.warning("credentials: ignoring unreadable status %s (%s)", target, exc)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_status(records: dict[str, dict], path: Path | None = None) -> None:
+    """Merge group records into the status file (read-modify-write under flock)."""
+    target = Path(path) if path is not None else status_path()
+    if not target.parent.exists():
+        log.warning("credentials: status directory %s does not exist", target.parent)
+        return
+    lock_path = target.with_name(target.name + ".lock")
+    try:
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        log.warning("credentials: cannot open status lock %s (%s)", lock_path, exc)
+        return
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        existing = read_status(target)
+        credentials = dict(existing.get("credentials") or {})
+        credentials.update(records)
+        payload = {
+            "schema_version": 1,
+            "checked_at": now_iso(),
+            "credentials": credentials,
+        }
+        _write_json_atomic(target, payload)
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+
+
+def _write_json_atomic(target: Path, payload: dict) -> None:
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".status.", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    _chown_like_config(target)
+
+
+def auth_for(group: str, path: Path | None = None, max_age_days: int = 10) -> dict:
+    """Public, redacted auth state for ``list_sources``."""
+    data = read_status(path)
+    record = (data.get("credentials") or {}).get(group)
+    if not isinstance(record, dict):
+        return {"state": "unknown"}
+    state = str(record.get("state") or "unknown")
+    if state == "unknown":
+        return {"state": "unknown"}
+    checked_at = record.get("checked_at")
+    if checked_at and _is_stale(str(checked_at), max_age_days):
+        return {"state": "unknown"}
+    return {
+        "state": state,
+        "checked_at": checked_at,
+        "detail": str(record.get("detail") or ""),
+    }
+
+
+def _is_stale(checked_at: str, max_age_days: int) -> bool:
+    try:
+        parsed = datetime.fromisoformat(checked_at)
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - parsed
+    return age.total_seconds() > max_age_days * 86400
+
+
+def credential_fingerprint(names: tuple[str, ...]) -> str:
+    raw = "\x00".join(f"{name}={os.environ.get(name, '')}" for name in sorted(names))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

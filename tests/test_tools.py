@@ -136,3 +136,24 @@ def test_config_read_timeout_larger_than_request_timeout():
 
     s = Settings()
     assert s.read_timeout == 90 and s.read_timeout > s.request_timeout
+
+
+@pytest.mark.asyncio
+async def test_list_sources_includes_auth(monkeypatch):
+    import json
+
+    import reach_mcp.tools as tl
+    from reach_mcp.tools import build_mcp
+
+    monkeypatch.setattr(
+        tl,
+        "auth_for",
+        lambda group: {"state": "expired", "checked_at": "2026-12-04T00:00:00+00:00", "detail": "400016"},
+    )
+    mcp = build_mcp(Settings())
+    result = await mcp.call_tool("list_sources", {})
+    data = result[0] if isinstance(result, tuple) else result
+    rows = [json.loads(block.text) for block in data]
+    by_name = {r["name"]: r for r in rows}
+    assert by_name["weibo"]["auth"]["state"] == "expired"
+    assert by_name["hackernews"]["auth"] is None

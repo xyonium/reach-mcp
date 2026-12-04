@@ -6,8 +6,8 @@ import os
 import pytest
 
 from reach_mcp.credentials import (
-    CredentialFileError,
     SECRET_ENV,
+    CredentialFileError,
     apply_overlay,
     is_secret_env,
     load_overlay,
@@ -151,3 +151,59 @@ def test_persist_writes_0600_and_merges(tmp_path):
     assert (path.stat().st_mode & 0o777) == 0o600
     assert persist({"ZHIHU_COOKIE": "two"}, path=path) is True
     assert load_overlay(path) == {"XUEQIU_COOKIE": "one", "ZHIHU_COOKIE": "two"}
+
+
+def test_auth_for_missing_status_is_unknown(tmp_path):
+    from reach_mcp.credentials import auth_for
+
+    assert auth_for("xueqiu", path=tmp_path / "missing.json") == {"state": "unknown"}
+
+
+def test_auth_for_expired_record(tmp_path):
+    from datetime import datetime, timezone
+
+    from reach_mcp.credentials import auth_for, write_status
+
+    path = tmp_path / "status.json"
+    now = datetime.now(timezone.utc).isoformat()
+    write_status(
+        {"xueqiu": {"state": "expired", "checked_at": now, "detail": "400016"}}, path=path
+    )
+    assert auth_for("xueqiu", path=path) == {
+        "state": "expired",
+        "checked_at": now,
+        "detail": "400016",
+    }
+
+
+def test_auth_for_stale_record_is_unknown(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from reach_mcp.credentials import auth_for, write_status
+
+    path = tmp_path / "status.json"
+    old = (datetime.now(timezone.utc) - timedelta(days=11)).isoformat()
+    write_status({"xueqiu": {"state": "expired", "checked_at": old, "detail": "400016"}}, path=path)
+    assert auth_for("xueqiu", path=path) == {"state": "unknown"}
+
+
+def test_write_status_merges_groups(tmp_path):
+    from datetime import datetime, timezone
+
+    from reach_mcp.credentials import read_status, write_status
+
+    path = tmp_path / "status.json"
+    now = datetime.now(timezone.utc).isoformat()
+    write_status({"xueqiu": {"state": "expired", "checked_at": now}}, path=path)
+    write_status({"zhihu": {"state": "ok", "checked_at": now}}, path=path)
+    data = read_status(path)
+    assert set(data["credentials"]) == {"xueqiu", "zhihu"}
+
+
+def test_credential_fingerprint_changes_with_value(monkeypatch):
+    from reach_mcp.credentials import credential_fingerprint
+
+    monkeypatch.setenv("XUEQIU_COOKIE", "one")
+    first = credential_fingerprint(("XUEQIU_COOKIE",))
+    monkeypatch.setenv("XUEQIU_COOKIE", "two")
+    assert first != credential_fingerprint(("XUEQIU_COOKIE",))
