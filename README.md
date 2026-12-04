@@ -274,7 +274,6 @@ REACH_MCP_MAX_RETRIES="3"                    # max retries on transient errors (
 # ===== Credential lifecycle (hot reload, no mcpo restart) =====
 REACH_MCP_CREDENTIALS_FILE="/config/credentials.json"   # overlay of session secrets (0600)
 REACH_MCP_CREDENTIAL_STATUS="/config/credential-status.json"  # probe results (doctor writes)
-REACH_MCP_CREDENTIALS_WATCH="1"              # 0 disables the 5s mtime watcher (tests)
 ```
 
 ### Credential lifecycle (hot reload)

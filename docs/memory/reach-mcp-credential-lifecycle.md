@@ -73,6 +73,15 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 坑：`uv` 的 index 缓存会让 `update-reach-venv.sh` 在 PyPI 已发版时仍报 “no version”；已给 repo/host 脚本加 `--no-cache`。本次 0.8.2 因 PyPI JSON 边缘缓存仍报 0.8.1 current，最终手工建 venv + 切 symlink；下次更新观察 `--no-cache` 是否足够。
 - 待人工：雪球重登、YouTube 重导 cookies（或住宅代理）、小宇宙短信重登。知乎当前 cookie 有效但按设计不探测。
 
+## 手动探测（2026-12-04 15:2x，每源 1 次，网络错误才重试）
+
+- **X**: 3 条。bird 后端走 `AUTH_TOKEN`/`CT0`，说明 cookie 仍有效；来源 summary `x:3`，无 NOTICE。
+- **linux.do**: 0 条，playwright 拿到的是 CF challenge HTML（`Expecting value: line 1 column 1`），NOTICE 提示 cookie/Cloudflare；按“登录失效不重试”停手。换 cookie 也可能因 IP/UA 绑定立刻再失效。
+- **Truth Social**: 0 条；直接 `verify_credentials` 和 `api/v2/search` 都是 Cloudflare `Just a moment...` 403。token 可能仍有效，是 CF 挡了容器出口；换 token 不一定解决。
+- **小宇宙**: 0 条；日志 `search 401` + `app_auth_tokens.refresh 401`，access/refresh 都死了，需短信重登。
+- **知乎**: 按设计不探测（死 cookie 会 WAF 反噬热榜）；12-03 实测 200 仍是最新证据。
+- 结论：要换的是 YouTube 文件、小宇宙 token；linux.do/Truth 是 CF/基础设施，X 不用换。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。

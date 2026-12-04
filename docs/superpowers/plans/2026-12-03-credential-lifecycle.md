@@ -460,7 +460,7 @@ git commit -m "feat(xiaoyuzhou): persist rotated refresh token"
 **Steps:**
 - [ ] **Step 1: 写文档**：
   - `CREDENTIALS.md` 新增「生命周期与续期」：三层表、命令、overlay 路径、doctor、人工续期步骤（雪球 400016、知乎、X、linux.do、YouTube、XHS、小宇宙）。
-  - `README.md` 配置表加 `REACH_MCP_CREDENTIALS_FILE` / `REACH_MCP_CREDENTIAL_STATUS` / `REACH_MCP_CREDENTIALS_WATCH`；工具说明 `list_sources.auth`。
+  - `README.md` 配置表加 `REACH_MCP_CREDENTIALS_FILE` / `REACH_MCP_CREDENTIAL_STATUS`；工具说明 `list_sources.auth`。
   - `AGENTS.md` 加 3 条：凭据只走 overlay；`doctor` 每天 04:40；不自动登录。
   - memory note 记录设计、现场结论、spike 结果、运维命令；`MEMORY.md` 加索引行。
 - [ ] **Step 2: bump 版本**：`pyproject.toml` 和 `__init__.py` 都改 `0.8.0`。
