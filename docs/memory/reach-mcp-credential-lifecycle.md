@@ -45,6 +45,14 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - `xiaoyuzhou unknown`（tokens present; refresh 未探测）。
 - `zhihu/linuxdo/x/truthsocial unknown`（人工层，不探测）。
 
+## 2026-12-04 雪球二次续期（重要教训）
+
+- 用户 14:51 改了 `config.json` 的 `XUEQIU_COOKIE`，但 `/config/credentials.json` 里的旧值（12:45，428 字符）仍然优先，线上一直用旧 cookie → 400016。
+- 新 cookie（990 字符，含 `cookiesu`/`device_id`/`xq_id_token`/`is_overseas`/`acw_tc`）本身有效：宿主机直连 200；容器直连（`NO_PROXY=xueqiu.com`）200。
+- 容器走 HTTP 代理时 xueqiu 报 `SSL: UNEXPECTED_EOF` / connection reset；已把 `xueqiu.com,.xueqiu.com` 加进 reach env 的 `NO_PROXY`/`no_proxy`，重启后 doctor `xueqiu ok 200`，真实 search 返回 `xueqiu:1`（贵州茅台）。
+- **教训**：改了 `config.json` 不会覆盖 overlay；要么用 `credential set`，要么把值同步到 overlay。overlay 优先是设计，不是 bug。
+- 可选改进（未做）：`doctor` 比较 config 与 overlay 的同名 key，值不同时打一条 “config drift; overlay wins” 警告。
+
 ## 小宇宙 spike 记录
 
 - 先拿无效 token 打端点：`status=401 body=<html>401 Authorization Required</html>`，确认端点是活的、路径没写错。

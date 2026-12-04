@@ -41,7 +41,7 @@ python -m build                            # wheel（发布前验证 vendor/pack
 - `query_core.py`：按源做 query 改写/降级；`content.py` / `readurl.py`：全文抓取多后端链；`synthesize.py`：rerank + brief；`http.py`：`PoliteClient`。
 - **新增源必须同步**：source 模块、`CATEGORIES` 至少一组、`tests/test_sources_coverage.py` 的成员断言、README 源表、`docs/CREDENTIALS.md` 的凭据段；新增 category 还要加 `Category` Literal。漏一处 = 工具面/文档 drift。
 - **工具错误**：只有“用户必须看到失败”的路径才 `raise ToolError`（例如 `fetch_content` 完全没内容）。其余失败返回结构化结果 + `source_summary` 里的 `ERRORS`/`NOTICE`，**不要抛异常**。OWUI 的 ✓/✗ 取决于 MCP tool 是否 raise，不取决于 `{ok:false}`。
-- **HTTP**：统一走 `http.PoliteClient` / `get_client()`；per-host 限速、429/5xx 重试、超时；不要裸 `httpx`。代理与 `NO_PROXY` 是高频坑，见记忆。
+- **HTTP**：统一走 `http.PoliteClient` / `get_client()`；per-host 限速、429/5xx 重试、超时；不要裸 `httpx`。代理与 `NO_PROXY` 是高频坑，见记忆（`xueqiu.com` 必须直连，代理出口会 SSL EOF/风控）。
 - **不加载 `.env`**：代码只读 `os.environ` / `Settings`；本地用 shell export，生产由 mcpo 的 `config.json` env 注入。不要把真实密钥写进仓库。
 - **反幻觉**：只返回上游真实字段；缺失就留空/省略，不推断、不补全；`source_summary` 的 NOTICE 要如实透传。
 

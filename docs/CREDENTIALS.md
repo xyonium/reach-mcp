@@ -365,6 +365,7 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 ### 各站续期要点
 
 - **雪球**：`400016` = 登录 cookie 失效，没有 refresh 端点。浏览器重登 → 导出 `xueqiu.com` 的 Cookie header → `credential set XUEQIU_COOKIE`。公开 suggest 只能出股票代码。
+  - **`xueqiu.com` 必须在 `NO_PROXY`/`no_proxy` 里**：走容器 HTTP 代理会 `SSL: UNEXPECTED_EOF` / connection reset，看起来像 cookie 坏了；直连（宿主机或 NO_PROXY）同一个 cookie 返回 200。
 - **知乎**：`z_c0` 通常 7–14 天；重登后复制完整 Cookie header。搜索失败会自动降级热榜，NOTICE 会写清楚。
 - **X**：`auth_token` + `ct0` 必须来自同一次会话；退出全部设备/改密会一起失效。重登后一起换。
 - **linux.do**：`cf_clearance` 约 30 分钟且绑 IP/UA；容器 IP 和浏览器不一致时随时失效，属基础设施限制。

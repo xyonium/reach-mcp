@@ -10,3 +10,6 @@ reach-mcp/mcpo 里 HTTP_PROXY=192.168.254.253:1090。用户常以为"proxy vs di
 **修法**（已做）: `/mnt/docker/mcpserver/config.json` 的 reach env `NO_PROXY`/`no_proxy` 把 `export.arxiv.org,arxiv.org` 加进去。future hosts needing host-DNS resolution go in the same list (firecrawl-research-proxy、key-rotator 模式同型)。**不要**在 192.168.254.253 上去加 export 规则——问题不是"没代"，是"被代 + proxy 自己的 DNS"。
 
 [火焰坑兄弟]: github 源 GITHUB_BASE_URL=firecrawl-research-proxy 也是 NO_PROXY 必须含该 internal hostname——见 [reach-mcp-github-proxy-backend](reach-mcp-github-proxy-backend.md)。
+
+
+**2026-12-04 补充（雪球）**: `xueqiu.com` 走 mcpo 的 HTTP 代理会 `SSL: UNEXPECTED_EOF_WHILE_READING` / connection reset；同一个新 cookie 在宿主机和容器 `NO_PROXY=xueqiu.com` 下都是 200。修法：reach env 的 `NO_PROXY`/`no_proxy` 加 `xueqiu.com,.xueqiu.com`（已做）。这不是 DNS 污染，是代理出口被雪球风控；但处理方式一样——该 host 直连。
