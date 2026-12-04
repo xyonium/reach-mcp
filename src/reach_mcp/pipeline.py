@@ -44,8 +44,10 @@ class SourceReport:
 # Topic categories for the `category` filter on the search tool. Mirrors the
 # human-facing grouping in the tool description / README. A source may belong
 # to several categories — category expansion is a union, so overlap is fine.
-# `podcast` is deliberately separate from `social`: transcribing episodes is
-# slow (minutes), so it's opt-in rather than part of the default social sweep.
+# `podcast` is deliberately separate from `social`: it does an iTunes search +
+# RSS fetch per query, so it is opt-in rather than part of the default sweep.
+# The keyless `podcast` source replaces the login-gated xiaoyuzhou source in
+# this category; xiaoyuzhou is legacy/explicit-only.
 CATEGORIES: dict[str, list[str]] = {
     "social": [
         "x",
@@ -79,7 +81,7 @@ CATEGORIES: dict[str, list[str]] = {
     ],
     "tech": ["arxiv", "techmeme", "digg", "dripstack", "hackernews"],
     "polec": ["truthsocial", "xueqiu", "stocktwits", "polymarket"],
-    "podcast": ["xiaoyuzhou"],
+    "podcast": ["podcast"],
     # General web search — LLM callers keep asking for a "web" category (and
     # the tool description lists "web" as a source name right in the category
     # sentence), so accept it instead of 500-ing the whole call. The `web`
@@ -90,9 +92,10 @@ CATEGORIES: dict[str, list[str]] = {
 
 Category = Literal["social", "it", "tech", "polec", "podcast", "web"]
 
-# Sources left out of the default (no-explicit-sources) sweep. Opt-in only:
-# podcast transcription is too slow for a default search.
-DEFAULT_EXCLUDED = ("xiaoyuzhou",)
+# Sources left out of the default (no-explicit-sources) sweep. Opt-in only.
+# `xiaoyuzhou` is legacy (App token required); request it via explicit sources.
+LEGACY_SOURCES = ("xiaoyuzhou",)
+DEFAULT_EXCLUDED = ("podcast", "xiaoyuzhou")
 
 
 def expand_categories(sources: list[str] | None, categories: list[str] | None) -> list[str] | None:

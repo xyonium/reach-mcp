@@ -36,12 +36,16 @@ class PoliteClient:
                 await asyncio.sleep(wait)
             self._next_allowed[host] = time.monotonic() + self._settings.min_host_delay
 
-    async def _request(self, url: str, *, params, headers, timeout=None) -> httpx.Response:
+    async def _request(
+        self, url: str, *, params, headers, timeout=None, follow_redirects: bool = False
+    ) -> httpx.Response:
         host = urlparse(url).netloc
         last_exc: Exception | None = None
         get_kw: dict[str, Any] = {"params": params, "headers": headers}
         if timeout is not None:
             get_kw["timeout"] = timeout
+        if follow_redirects:
+            get_kw["follow_redirects"] = True
         for attempt in range(self._settings.max_retries + 1):
             await self._pace(host)
             try:
@@ -69,8 +73,16 @@ class PoliteClient:
         resp = await self._request(url, params=params, headers=headers, timeout=timeout)
         return resp.json()
 
-    async def get_text(self, url: str, *, params=None, headers=None, timeout=None) -> str:
-        resp = await self._request(url, params=params, headers=headers, timeout=timeout)
+    async def get_text(
+        self, url: str, *, params=None, headers=None, timeout=None, follow_redirects: bool = False
+    ) -> str:
+        resp = await self._request(
+            url,
+            params=params,
+            headers=headers,
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+        )
         return resp.text
 
     async def post_json(self, url: str, *, json: Any, headers=None) -> Any:

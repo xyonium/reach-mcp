@@ -1,6 +1,6 @@
 # reach-mcp — 维护指南
 
-多源搜索 MCP：一次查询横跨 33 个中英文信息源，按互动量打分，可选 LLM 重排 + 引用简报。对外 5 个工具：`search`、`list_sources`、`synthesize`、`fetch_content`、`read_url`。
+多源搜索 MCP：一次查询横跨 34 个中英文信息源，按互动量打分，可选 LLM 重排 + 引用简报。对外 5 个工具：`search`、`list_sources`、`synthesize`、`fetch_content`、`read_url`。
 
 生产形态是 **mcpo 容器里的持久 venv**（`/config/reach-venv`，由 `update-reach-venv.sh` 从 PyPI 最新版安装/更新），不是独立容器，也不是每次启动都走 `uvx` 解析。
 
@@ -39,7 +39,7 @@ python -m build                            # wheel（发布前验证 vendor/pack
 - `pipeline.py`：`import_all_sources()`、`run_search` / `run_trending`、`CATEGORIES` / `expand_categories()`、打分/去重、`SourceReport`。单源失败折叠进 `source_summary`，不让整次 search 失败。
 - `tools.py`：MCP 工具面。`_SEARCH_DESC` 是给模型看的硬约束（query 风格、category、trending、synthesize、凭据 NOTICE），改行为要同步改描述。
 - `query_core.py`：按源做 query 改写/降级；`content.py` / `readurl.py`：全文抓取多后端链；`synthesize.py`：rerank + brief；`http.py`：`PoliteClient`。
-- **新增源必须同步**：source 模块、`CATEGORIES` 至少一组、`tests/test_sources_coverage.py` 的成员断言、README 源表、`docs/CREDENTIALS.md` 的凭据段；新增 category 还要加 `Category` Literal。漏一处 = 工具面/文档 drift。
+- **新增源必须同步**：source 模块、`CATEGORIES` 至少一组、`tests/test_sources_coverage.py` 的成员断言、README 源表、`docs/CREDENTIALS.md` 的凭据段；新增 category 还要加 `Category` Literal。退役/legacy 源放 `LEGACY_SOURCES`（只能显式 `sources` 请求，不进 category）。漏一处 = 工具面/文档 drift。
 - **工具错误**：只有“用户必须看到失败”的路径才 `raise ToolError`（例如 `fetch_content` 完全没内容）。其余失败返回结构化结果 + `source_summary` 里的 `ERRORS`/`NOTICE`，**不要抛异常**。OWUI 的 ✓/✗ 取决于 MCP tool 是否 raise，不取决于 `{ok:false}`。
 - **HTTP**：统一走 `http.PoliteClient` / `get_client()`；per-host 限速、429/5xx 重试、超时；不要裸 `httpx`。代理与 `NO_PROXY` 是高频坑，见记忆（`xueqiu.com` 必须直连，代理出口会 SSL EOF/风控）。
 - **不加载 `.env`**：代码只读 `os.environ` / `Settings`；本地用 shell export，生产由 mcpo 的 `config.json` env 注入。不要把真实密钥写进仓库。
@@ -47,9 +47,9 @@ python -m build                            # wheel（发布前验证 vendor/pack
 
 ## 数据源与凭据
 
-- 33 个源（`list_sources` 为准；`pyproject.description` 里的 30、旧笔记里的 29 是历史数字，不要据此判断当前工具面）。`list_sources` 同时给出 `available=false`（缺 `required_env`）。
+- 34 个源（`list_sources` 为准；`pyproject.description` 里的 30、旧笔记里的 29 是历史数字，不要据此判断当前工具面）。`list_sources` 同时给出 `available=false`（缺 `required_env`）。
 - 凭据获取步骤在 `docs/CREDENTIALS.md`；README「Configuration」有完整 env 表。
-- 常见分组：LLM 网关（`OPENAI_BASE_URL`/`OPENAI_API_KEY`）、Searxng（`SEARXNG_URL`）、Jina、GitHub（`GITHUB_BASE_URL` 或 `GH_TOKEN`）、X（`AUTH_TOKEN`/`CT0`）、Bluesky、Truth Social、Apify、ScrapeCreators、小红书 companion、微博/知乎/头条、雪球、Whisper、Exa/Firecrawl/Tavily（走 key-rotator）。
+- 常见分组：LLM 网关（`OPENAI_BASE_URL`/`OPENAI_API_KEY`）、Searxng（`SEARXNG_URL`）、Jina、GitHub（`GITHUB_BASE_URL` 或 `GH_TOKEN`）、X（`AUTH_TOKEN`/`CT0`）、Bluesky、Truth Social、Apify、ScrapeCreators、小红书 companion、微博/知乎/头条、雪球、Whisper、Exa/Firecrawl/Tavily（走 key-rotator）。播客：`podcast`（keyless iTunes+RSS）是主力；`xiaoyuzhou` 是 legacy（App token，当前 401）。
 - `api-key-rotator:8788` 的 `*_BASE_URL` + dummy-key 模式见记忆；新增走 rotator 的服务必须把 host 加进 `NO_PROXY`/`no_proxy`。
 - **凭据生命周期（2026-12）**：登录态密钥的权威来源是 `/config/credentials.json`（0600，overlay），`config.json` 只是 fallback；`install_overlay()` 启动时应用 + 5s watcher，改完不用重启 mcpo。代码在 `src/reach_mcp/credentials.py`、`credential_probes.py`、`doctor.py`、`credential_cli.py`。
   - 续期：`docker exec -i mcpo /config/reach-venv/bin/reach-mcp credential set NAME`（stdin）；体检：`doctor --mcpo-config /config/config.json`。host cron 每天 04:40 + 0–30min 抖动，日志 `/home/eli/logs/reach-credentials.log`。

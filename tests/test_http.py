@@ -111,3 +111,18 @@ async def test_default_request_omits_timeout_kwarg(monkeypatch):
     await client.get_text("https://x.example/a")
     await client.aclose()
     assert "timeout" not in captured
+
+
+@pytest.mark.asyncio
+async def test_get_text_can_follow_redirects(monkeypatch):
+    client = PoliteClient(_settings())
+    captured = {}
+
+    async def fake_get(self, url, **kwargs):
+        captured.update(kwargs)
+        return httpx.Response(200, text="ok", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(client, "_pace", AsyncMock(return_value=None))
+    assert await client.get_text("https://x", follow_redirects=True) == "ok"
+    assert captured["follow_redirects"] is True

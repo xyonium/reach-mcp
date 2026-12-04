@@ -386,3 +386,14 @@ async def test_firecrawl_read_noop_without_base_url(monkeypatch):
     _mock_firecrawl_client(monkeypatch, handler)
     assert await ru._firecrawl_read("https://example.com", timeout=30) == ""
     assert not called
+
+
+@pytest.mark.asyncio
+async def test_fetch_content_podcast_uses_audio_url(monkeypatch):
+    monkeypatch.setattr(
+        "reach_mcp.sources.xiaoyuzhou.transcribe_audio_url",
+        AsyncMock(return_value="podcast transcript"),
+    )
+    out = await fetch_content("podcast", "https://cdn.example/e.mp3", _settings())
+    assert out["ok"] and out["content"] == "podcast transcript"
+    assert out["source"] == "podcast"

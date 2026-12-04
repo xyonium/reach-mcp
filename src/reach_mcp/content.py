@@ -31,7 +31,7 @@ async def _fetch_body(
     source: str, id_or_url: str, settings: Settings, client: PoliteClient
 ) -> dict:
     """Per-source fetch given a live shared client in place."""
-    if source == "xiaoyuzhou":
+    if source in ("xiaoyuzhou", "podcast"):
         from reach_mcp.sources import xiaoyuzhou as mod
 
         content = await asyncio.wait_for(

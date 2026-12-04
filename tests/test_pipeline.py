@@ -8,6 +8,7 @@ import pytest
 from reach_mcp.pipeline import (
     CATEGORIES,
     DEFAULT_EXCLUDED,
+    LEGACY_SOURCES,
     SourceReport,
     classify_error,
     cluster,
@@ -106,13 +107,15 @@ def test_categories_cover_every_registered_source():
         if m.name not in {"base", "__init__"} and not m.name.startswith("_")
     }
     grouped = {n for names in CATEGORIES.values() for n in names}
-    assert grouped == on_disk  # no source left out, no phantom names
+    assert grouped == on_disk - set(LEGACY_SOURCES)  # legacy sources are explicit-only
 
 
-def test_xiaoyuzhou_only_in_podcast_and_default_excluded():
-    assert CATEGORIES["podcast"] == ["xiaoyuzhou"]
+def test_podcast_is_keyless_and_xiaoyuzhou_is_legacy():
+    assert CATEGORIES["podcast"] == ["podcast"]
+    assert "podcast" in DEFAULT_EXCLUDED
     assert "xiaoyuzhou" not in CATEGORIES["social"]
     assert "xiaoyuzhou" in DEFAULT_EXCLUDED
+    assert "xiaoyuzhou" in LEGACY_SOURCES
 
 
 def test_sources_may_overlap_categories():

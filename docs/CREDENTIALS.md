@@ -23,6 +23,7 @@
 | 换 X / Truth | 第 8 / 9 节 |
 | 换 linux.do | 第 13 节 |
 | 换知乎 | 第 14 节 |
+| 播客搜索（无登录） | 第 15 节 |
 | 凭据体检/状态/续期 | 本文「凭据生命周期与续期」 |
 
 ---
@@ -265,10 +266,12 @@ npx @modelcontextprotocol/inspector
 
 **cookies 存在 `./data` volume**——没挂 volume 则容器重建后登录态丢失,需重新扫码。无需 proxy(国内直连即可);如需要可设 `XHS_PROXY`。
 
-### 11. 小宇宙 + Whisper(`XIAOYUZHOU_ACCESS_TOKEN` + `WHISPER_BASE_URL`)
+### 11. 小宇宙（legacy，需要 App token）+ Whisper(`XIAOYUZHOU_ACCESS_TOKEN` + `WHISPER_BASE_URL`)
 
 小宇宙(xiaoyuzhou)播客搜索 + 转写。
 
+> 📌 reach 的 `podcast` category 已改用无登录的 **第 15 节 Podcast** 源；小宇宙保留为显式 `sources=["xiaoyuzhou"]` 的 legacy 选项。
+>
 > ⚠️ **创作者后台 token ≠ App token**：`podcaster.xiaoyuzhoufm.com` 是创作者后台，扫码登录拿到的是 creator 会话 token（对 `podcaster-api` 有效，实测 `/v1/profile/get` 200）；但 reach 的 xiaoyuzhou 源走 App API，实测 `api.xiaoyuzhoufm.com/v1/search/create` 返回 `400 无效参数`，**用不了**。reach 需要的是 App token；拿不到就跳过这个源（它是 opt-in，不影响默认搜索）。
 
 **2026-10 起旧短信直连接口已暂停**：`podcaster-api.xiaoyuzhoufm.com/v1/auth/send-code` 现在返回 404；官方登录改成 web/app + 人机验证。不要再按旧 curl 发码。
@@ -348,6 +351,22 @@ linux.do 前面有 Cloudflare；容器里纯 HTTP 带 cookie 也会 403，reach 
 4. 验证：`credential list` 会显示 `unknown`（设计上不主动探测，避免死 cookie WAF 反噬热榜）；真实 search 有结果即可。
 
 > ⚠️ `z_c0` 通常 7–14 天；失效后搜索会降级热榜，NOTICE 会写 "ZHIHU_COOKIE rejected"。
+
+---
+
+### 15. Podcast(`podcast`)—— 无登录，iTunes 索引 + RSS
+
+这是 `podcast` category 的默认源，也是小宇宙的 keyless 替代：
+
+- 搜索：Apple Podcasts 索引（`itunes.apple.com/search?media=podcast`），中文 query 用 `country=cn`，英文用 `us`。
+- 单集：读播客的公开 RSS，取标题/日期/摘要/音频 enclosure。
+- 转写：`audio_url` 交给现有 Whisper 链路；`fetch_content(source="podcast", id_or_url=<audio_url>)`。
+
+不需要任何 key/cookie。限制：
+
+- 覆盖的是 Apple Podcasts 索引，不是小宇宙站内全量；部分播客没有公开 RSS 或 feed 是 HTML，会被跳过。
+- 每个 query 会多一次 iTunes 搜索 + 最多 2 个 RSS 拉取（feed 按 10 分钟缓存）；opt-in，不进默认全源 sweep。
+- 单集播放量/评论数拿不到，`engagement` 为空。
 
 ---
 

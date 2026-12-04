@@ -38,6 +38,7 @@ REAL_QUERIES: dict[str, str] = {
     "github": "python",
     "hackernews": "AI",
     "lobsters": "rust",
+    "podcast": "商业",
     "polymarket": "Trump",
     "reddit": "technology",
     "stackoverflow": "python",

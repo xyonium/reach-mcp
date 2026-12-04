@@ -96,6 +96,14 @@ docker exec mcpo /config/reach-venv/bin/reach-mcp doctor --mcpo-config /config/c
 - 对 reach 用的 App API 无效：`api.xiaoyuzhoufm.com/v1/search/create` → **400 `无效参数`**；带 `Cookie` + `x-jike-allow-app-token-in-cookie` + `x-jike-device-id` 也一样。
 - 结论：creator 会话 token 不能用于 reach 的 xiaoyuzhou 源；**未写入 overlay**。要是真需要播客源，只能走 App token（App 抓包/模拟器，成本高），否则跳过；它是 opt-in，不影响默认搜索。
 
+## Podcast keyless 源（2026-12-04）
+
+- 新增 `src/reach_mcp/sources/podcast.py`：iTunes Search API + 公开 RSS + 现有 Whisper 转写，完全无登录。
+- 实测 `fetch("商业", 30, 5)` → 5 条，含 `audio_url`、`duration_min`、日期；ximalaya/wavpub feed 正常，`feed.xyzfm.space` 有的返回 HTML 会被跳过。
+- `CATEGORIES["podcast"] = ["podcast"]`；`xiaoyuzhou` 移入 `LEGACY_SOURCES`，只能显式 `sources=["xiaoyuzhou"]` 请求；`DEFAULT_EXCLUDED = ("podcast","xiaoyuzhou")`。
+- 源总数 33→34；README/AGENTS/CREDENTIALS 已同步。
+- 版本 0.9.0；待发布/部署后做一次线上 `search(category=["podcast"])` 验证。
+
 ## 回滚
 
 - 停 cron；旧版本忽略 `credentials.json`，不会启动失败。
